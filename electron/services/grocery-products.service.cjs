@@ -1,0 +1,688 @@
+const { z } = require('zod');
+const { AppError } = require('../utils/errors.cjs');
+const { parsePkrToPaisa, formatPaisaToPkr } = require('../utils/currency.cjs');
+const {
+  UNIT_TYPES,
+  getUnitMeta,
+  parseQtyInputToBase,
+  formatQtyNumber,
+} = require('../utils/quantity.cjs');
+const { recordAudit } = require('./audit.service.cjs');
+const { createBatchWithMovement } = require('./inventory.service.cjs');
+const { allocateUniqueSku, isTransientBusyError } = require('./sku.service.cjs');
+const {
+  INTERNAL_BARCODE_REGEX,
+  hasValidGs1CheckDigit,
+  generateInternalBarcode,
+} = require('./barcodes.service.cjs');
+
+const MAX_TRANSIENT_RETRIES = 5;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function runWithBusyRetry(fn) {
+  for (let attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (!isTransientBusyError(err) || attempt === MAX_TRANSIENT_RETRIES) {
+        throw err;
+      }
+      await sleep(20 * (attempt + 1));
+    }
+  }
+  throw new AppError('INTERNAL_ERROR', 'Unexpected retry termination.');
+}
+
+function detectSupplierSymbology(code) {
+  if (/^\d{13}$/.test(code) && hasValidGs1CheckDigit(code)) return 'EAN13';
+  if (/^\d{12}$/.test(code) && hasValidGs1CheckDigit(code)) return 'UPCA';
+  if (/^\d{8}$/.test(code) && hasValidGs1CheckDigit(code)) return 'EAN8';
+  return 'CODE128';
+}
+
+function normalizeScannedBarcodes(rawList) {
+  const seen = new Set();
+  const normalized = [];
+  for (const entry of rawList ?? []) {
+    const rawCode = typeof entry === 'string' ? entry : entry?.code;
+    const rawLabel = typeof entry === 'string' ? null : entry?.label;
+    const code = String(rawCode ?? '').trim();
+    if (!code) continue;
+
+    if (INTERNAL_BARCODE_REGEX.test(code)) {
+      throw new AppError(
+        'RESERVED_BARCODE_PREFIX',
+        `Barcode "${code}" uses a reserved internal prefix. Use Generate Internal Barcode instead.`,
+      );
+    }
+    if (!/^[!-~]{3,48}$/.test(code)) {
+      throw new AppError(
+        'INVALID_BARCODE_FORMAT',
+        `Barcode "${code}" must be 3–48 printable ASCII characters with no spaces.`,
+      );
+    }
+    if (seen.has(code)) continue;
+    seen.add(code);
+
+    const label = rawLabel ? String(rawLabel).trim().slice(0, 80) : null;
+    normalized.push({
+      code,
+      label: label || null,
+      symbology: detectSupplierSymbology(code),
+    });
+  }
+  return normalized;
+}
+
+async function ensureDefaultGroceryAttributes(tx) {
+  let size = await tx.sizeOption.findUnique({ where: { code: 'STD' } });
+  if (!size) {
+    size = await tx.sizeOption.upsert({
+      where: { name: 'Standard' },
+      update: { isActive: true },
+      create: { name: 'Standard', code: 'STD', sortOrder: 0, isActive: true },
+    });
+  }
+
+  let color = await tx.colorOption.findUnique({ where: { code: 'NA' } });
+  if (!color) {
+    color = await tx.colorOption.upsert({
+      where: { name: 'Default' },
+      update: { isActive: true },
+      create: { name: 'Default', code: 'NA', isActive: true },
+    });
+  }
+
+  return { size, color };
+}
+
+async function allocateGroceryCode(tx) {
+  await tx.$executeRawUnsafe(
+    'INSERT OR IGNORE INTO "DocumentSequence" ("name", "nextValue") VALUES (\'GROCERY_PRODUCT\', 0);',
+  );
+  const rows = await tx.$queryRawUnsafe(
+    'UPDATE "DocumentSequence" SET "nextValue" = "nextValue" + 1 WHERE "name" = \'GROCERY_PRODUCT\' RETURNING "nextValue";',
+  );
+  const seq = Number(rows?.[0]?.nextValue ?? 0);
+  if (!Number.isInteger(seq) || seq < 1) {
+    throw new AppError('INTERNAL_ERROR', 'Failed to allocate product code.');
+  }
+  return `GRC-${String(seq).padStart(4, '0')}`;
+}
+
+function serializeGroceryProduct(row) {
+  const unitMeta = getUnitMeta(row.unitType);
+  const activeBarcodes = (row.barcodes ?? [])
+    .filter((b) => b.isActive)
+    .sort((a, b) => {
+      if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+      return a.assignedAt.getTime() - b.assignedAt.getTime();
+    });
+
+  return {
+    id: row.id,
+    designId: row.designId,
+    code: row.design.designCode,
+    sku: row.sku,
+    name: row.design.name,
+    brand: row.design.brand ?? null,
+    categoryId: row.design.categoryId,
+    categoryName: row.design.category?.name ?? '',
+    categoryCode: row.design.category?.code ?? '',
+    unitType: unitMeta.unitType,
+    unitLabel: unitMeta.label,
+    allowDecimalQty: Boolean(row.allowDecimalQty),
+    qtyScale: row.allowDecimalQty ? 1000 : 1,
+    sellingPricePaisa: row.sellingPricePaisa.toString(),
+    sellingPricePkr: formatPaisaToPkr(row.sellingPricePaisa),
+    lowStockThreshold: row.lowStockThreshold ?? null,
+    packSizeBase: row.packSizeBase ?? null,
+    packSizeDisplay:
+      row.packSizeBase !== null && row.packSizeBase !== undefined
+        ? formatQtyNumber(row.packSizeBase, row.allowDecimalQty ? 1000 : 1)
+        : null,
+    packUnitLabel: row.packUnitLabel ?? null,
+    isQuickTap: Boolean(row.isQuickTap),
+    quickTapOrder: row.quickTapOrder ?? 0,
+    isActive: Boolean(row.isActive && row.design.isActive),
+    barcodes: activeBarcodes.map((b) => ({
+      id: b.id,
+      code: b.code,
+      type: b.type,
+      symbology: b.symbology,
+      isPrimary: b.isPrimary,
+      label: b.reason ?? null,
+      assignedAt: b.assignedAt.toISOString(),
+    })),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+const PRODUCT_INCLUDE = {
+  design: {
+    include: {
+      category: { select: { id: true, name: true, code: true } },
+    },
+  },
+  barcodes: {
+    where: { isActive: true },
+    orderBy: [{ isPrimary: 'desc' }, { assignedAt: 'asc' }],
+  },
+};
+
+const listGroceryProductsSchema = z.object({
+  limit: z.number().int().min(1).max(100).optional().default(30),
+  cursor: z
+    .object({
+      createdAt: z.string().datetime(),
+      id: z.string().min(1),
+    })
+    .nullable()
+    .optional(),
+  search: z.string().trim().max(120).optional(),
+  categoryId: z.string().trim().min(1).optional(),
+  unitType: z.enum(UNIT_TYPES).optional(),
+  isQuickTap: z.boolean().optional(),
+  includeInactive: z.boolean().optional().default(false),
+});
+
+async function listGroceryProducts(prisma, query = {}) {
+  const parsed = listGroceryProductsSchema.parse(query ?? {});
+  const limit = parsed.limit;
+  const where = {};
+
+  if (!parsed.includeInactive) {
+    where.isActive = true;
+    where.design = { isActive: true };
+  }
+  if (parsed.categoryId) {
+    where.design = { ...(where.design ?? {}), categoryId: parsed.categoryId };
+  }
+  if (parsed.unitType) {
+    where.unitType = parsed.unitType;
+  }
+  if (parsed.isQuickTap !== undefined) {
+    where.isQuickTap = parsed.isQuickTap;
+  }
+
+  if (parsed.search && parsed.search.length > 0) {
+    const term = parsed.search;
+    const searchFilter = {
+      OR: [
+        { sku: { contains: term.toUpperCase() } },
+        { design: { name: { contains: term } } },
+        { design: { brand: { contains: term } } },
+        { design: { designCode: { contains: term.toUpperCase() } } },
+        {
+          barcodes: {
+            some: {
+              isActive: true,
+              OR: [{ code: { contains: term } }, { reason: { contains: term } }],
+            },
+          },
+        },
+      ],
+    };
+    where.AND = where.AND ? [...where.AND, searchFilter] : [searchFilter];
+  }
+
+  if (parsed.cursor) {
+    const cursorDate = new Date(parsed.cursor.createdAt);
+    const cursorFilter = {
+      OR: [
+        { createdAt: { lt: cursorDate } },
+        { createdAt: cursorDate, id: { lt: parsed.cursor.id } },
+      ],
+    };
+    where.AND = where.AND ? [...where.AND, cursorFilter] : [cursorFilter];
+  }
+
+  const rows = await prisma.productVariant.findMany({
+    where,
+    include: PRODUCT_INCLUDE,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: limit + 1,
+  });
+
+  const hasMore = rows.length > limit;
+  const items = hasMore ? rows.slice(0, limit) : rows;
+  const last = items[items.length - 1];
+
+  return {
+    items: items.map(serializeGroceryProduct),
+    nextCursor:
+      hasMore && last
+        ? { createdAt: last.createdAt.toISOString(), id: last.id }
+        : null,
+  };
+}
+
+const barcodeInputItemSchema = z.union([
+  z.string().trim().min(1).max(60),
+  z.object({
+    code: z.string().trim().min(1).max(60),
+    label: z.string().trim().max(80).nullable().optional(),
+  }),
+]);
+
+const createGroceryProductSchema = z.object({
+  name: z.string().trim().min(1, 'Product name is required.').max(120),
+  brand: z.string().trim().max(80).nullable().optional(),
+  categoryId: z.string().trim().min(1, 'Category is required.'),
+  unitType: z.enum(UNIT_TYPES).optional().default('PCS'),
+  sellingPricePkr: z.string().trim().min(1, 'Selling price is required.').max(40),
+  lowStockThreshold: z.number().int().min(0).max(10000).nullable().optional(),
+  packSizeInput: z.string().trim().max(20).nullable().optional(),
+  packUnitLabel: z.string().trim().max(30).nullable().optional(),
+  isQuickTap: z.boolean().optional().default(false),
+  quickTapOrder: z.number().int().min(0).max(9999).optional().default(0),
+  barcodes: z.array(barcodeInputItemSchema).max(100).optional().default([]),
+  generateInternalBarcode: z.boolean().optional().default(false),
+  initialStockInput: z.string().trim().max(20).nullable().optional(),
+  initialCostPkr: z.string().trim().max(40).nullable().optional(),
+  initialExpiryDate: z.string().trim().max(40).nullable().optional(),
+  initialBatchNo: z.string().trim().max(60).nullable().optional(),
+});
+
+async function createGroceryProduct(prisma, input, actor) {
+  const parsed = createGroceryProductSchema.parse(input);
+  const unitMeta = getUnitMeta(parsed.unitType);
+  const sellingPricePaisa = parsePkrToPaisa(parsed.sellingPricePkr, { allowNegative: false });
+  if (sellingPricePaisa <= 0n) {
+    throw new AppError('VALIDATION_ERROR', 'Selling price must be greater than Rs. 0.');
+  }
+
+  let initialStockBase = null;
+  let initialCostStatus = 'UNKNOWN';
+  let initialCostPaisa = null;
+  let initialExpiry = null;
+
+  if (parsed.initialStockInput && parsed.initialStockInput.trim() !== '') {
+    initialStockBase = parseQtyInputToBase(parsed.initialStockInput, unitMeta.qtyScale);
+    if (parsed.initialCostPkr && parsed.initialCostPkr.trim() !== '') {
+      initialCostPaisa = parsePkrToPaisa(parsed.initialCostPkr, { allowNegative: false });
+      initialCostStatus = 'KNOWN';
+    }
+    if (parsed.initialExpiryDate && parsed.initialExpiryDate.trim() !== '') {
+      const d = new Date(parsed.initialExpiryDate);
+      if (Number.isNaN(d.getTime())) {
+        throw new AppError('VALIDATION_ERROR', 'Invalid initial expiry date.');
+      }
+      initialExpiry = d;
+    }
+  }
+
+  let packSizeBase = null;
+  if (parsed.packSizeInput && parsed.packSizeInput.trim() !== '') {
+    packSizeBase = parseQtyInputToBase(parsed.packSizeInput, unitMeta.qtyScale);
+  }
+  const packUnitLabel = parsed.packUnitLabel?.trim() || (packSizeBase ? 'Carton' : null);
+  const normalizedBarcodes = normalizeScannedBarcodes(parsed.barcodes);
+
+  const created = await runWithBusyRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const category = await tx.productCategory.findUnique({ where: { id: parsed.categoryId } });
+      if (!category) {
+        throw new AppError('NOT_FOUND', 'Selected category was not found.');
+      }
+      if (!category.isActive) {
+        throw new AppError('CATEGORY_INACTIVE', 'Cannot assign an inactive category.');
+      }
+
+      const inactiveExistingByCode = new Map();
+      if (normalizedBarcodes.length > 0) {
+        const existingBarcodes = await tx.barcode.findMany({
+          where: { code: { in: normalizedBarcodes.map((b) => b.code) } },
+          include: {
+            variant: { include: { design: { select: { name: true } } } },
+          },
+        });
+        const activeConflict = existingBarcodes.find((b) => b.isActive);
+        if (activeConflict) {
+          throw new AppError(
+            'DUPLICATE_BARCODE',
+            `Barcode "${activeConflict.code}" is already assigned to "${activeConflict.variant?.design?.name || activeConflict.variantId}".`,
+          );
+        }
+        for (const b of existingBarcodes) {
+          if (!b.isActive) {
+            inactiveExistingByCode.set(b.code, b);
+          }
+        }
+      }
+
+      const { size, color } = await ensureDefaultGroceryAttributes(tx);
+      const designCode = await allocateGroceryCode(tx);
+
+      const design = await tx.productDesign.create({
+        data: {
+          designCode,
+          name: parsed.name,
+          brand: parsed.brand?.trim() || null,
+          categoryId: category.id,
+          isActive: true,
+        },
+      });
+
+      const sku = await allocateUniqueSku(tx, {
+        designCode,
+        sizeCode: size.code,
+        colorCode: color.code,
+      });
+
+      const variant = await tx.productVariant.create({
+        data: {
+          designId: design.id,
+          sizeId: size.id,
+          colorId: color.id,
+          sku,
+          sellingPricePaisa,
+          lowStockThreshold: parsed.lowStockThreshold ?? null,
+          unitType: unitMeta.unitType,
+          allowDecimalQty: unitMeta.allowDecimalQty,
+          isQuickTap: parsed.isQuickTap,
+          quickTapOrder: parsed.quickTapOrder,
+          packSizeBase,
+          packUnitLabel,
+          isActive: true,
+        },
+      });
+
+      for (let i = 0; i < normalizedBarcodes.length; i += 1) {
+        const bc = normalizedBarcodes[i];
+        const prevInactive = inactiveExistingByCode.get(bc.code);
+        if (prevInactive) {
+          await tx.barcode.update({
+            where: { id: prevInactive.id },
+            data: {
+              variantId: variant.id,
+              type: 'SUPPLIER_MAPPED',
+              symbology: bc.symbology,
+              isPrimary: i === 0,
+              isActive: true,
+              assignedAt: new Date(),
+              deactivatedAt: null,
+              replacedByCode: null,
+              reason: bc.label,
+            },
+          });
+        } else {
+          await tx.barcode.create({
+            data: {
+              code: bc.code,
+              variantId: variant.id,
+              type: 'SUPPLIER_MAPPED',
+              symbology: bc.symbology,
+              isPrimary: i === 0,
+              isActive: true,
+              reason: bc.label,
+            },
+          });
+        }
+      }
+
+      if (initialStockBase && initialStockBase > 0) {
+        await createBatchWithMovement(tx, {
+          variantId: variant.id,
+          sourceType: 'OPENING_STOCK',
+          movementType: 'OPENING_STOCK',
+          quantity: initialStockBase,
+          costStatus: initialCostStatus,
+          costPerUnitPaisa: initialCostPaisa,
+          reason: 'Initial opening stock on product creation',
+          sourceRef: 'INITIAL_STOCK',
+          referenceType: 'PRODUCT_CREATE',
+          referenceId: variant.id,
+          expiryDate: initialExpiry,
+          batchNo: parsed.initialBatchNo?.trim() || null,
+          actor: {
+            actorId: actor?.actorId ?? 'owner',
+            actorName: actor?.actorName ?? 'Shop Owner',
+          },
+        });
+      }
+
+      await recordAudit(tx, {
+        actorId: actor?.actorId ?? 'owner',
+        actorName: actor?.actorName ?? 'Shop Owner',
+        action: 'GROCERY_PRODUCT_CREATE',
+        entityType: 'ProductVariant',
+        entityId: variant.id,
+        after: {
+          sku: variant.sku,
+          name: design.name,
+          brand: design.brand,
+          categoryId: design.categoryId,
+          unitType: variant.unitType,
+          sellingPricePaisa: variant.sellingPricePaisa.toString(),
+          barcodeCount: normalizedBarcodes.length,
+        },
+      });
+
+      return variant.id;
+    }),
+  );
+
+  if (parsed.generateInternalBarcode && normalizedBarcodes.length === 0) {
+    await generateInternalBarcode(prisma, { variantId: created });
+  }
+
+  const full = await prisma.productVariant.findUnique({
+    where: { id: created },
+    include: PRODUCT_INCLUDE,
+  });
+  return serializeGroceryProduct(full);
+}
+
+const updateGroceryProductSchema = z.object({
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1, 'Product name is required.').max(120).optional(),
+  brand: z.string().trim().max(80).nullable().optional(),
+  categoryId: z.string().trim().min(1).optional(),
+  unitType: z.enum(UNIT_TYPES).optional(),
+  sellingPricePkr: z.string().trim().min(1).max(40).optional(),
+  lowStockThreshold: z.number().int().min(0).max(10000).nullable().optional(),
+  packSizeInput: z.string().trim().max(20).nullable().optional(),
+  packUnitLabel: z.string().trim().max(30).nullable().optional(),
+  isQuickTap: z.boolean().optional(),
+  quickTapOrder: z.number().int().min(0).max(9999).optional(),
+  isActive: z.boolean().optional(),
+  addBarcodes: z.array(barcodeInputItemSchema).max(100).optional().default([]),
+  deactivateBarcodeIds: z.array(z.string().trim().min(1)).max(100).optional().default([]),
+});
+
+async function updateGroceryProduct(prisma, input, actor) {
+  const parsed = updateGroceryProductSchema.parse(input);
+  const newBarcodes = normalizeScannedBarcodes(parsed.addBarcodes);
+
+  await runWithBusyRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const existing = await tx.productVariant.findUnique({
+        where: { id: parsed.id },
+        include: {
+          design: true,
+          barcodes: { where: { isActive: true } },
+        },
+      });
+      if (!existing) {
+        throw new AppError('NOT_FOUND', 'Product was not found.');
+      }
+
+      const targetUnitMeta = parsed.unitType
+        ? getUnitMeta(parsed.unitType)
+        : getUnitMeta(existing.unitType);
+
+      // Guard against changing unit scale (PCS <-> KG) after stock movements exist
+      if (parsed.unitType && targetUnitMeta.allowDecimalQty !== existing.allowDecimalQty) {
+        const movementCount = await tx.stockMovement.count({ where: { variantId: existing.id } });
+        if (movementCount > 0) {
+          throw new AppError(
+            'UNIT_CHANGE_BLOCKED',
+            'Cannot switch between whole-piece and decimal weight units after stock movements exist.',
+          );
+        }
+      }
+
+      const designData = {};
+      if (parsed.name !== undefined) designData.name = parsed.name;
+      if (parsed.brand !== undefined) designData.brand = parsed.brand?.trim() || null;
+      if (parsed.categoryId !== undefined) {
+        const cat = await tx.productCategory.findUnique({ where: { id: parsed.categoryId } });
+        if (!cat) throw new AppError('NOT_FOUND', 'Selected category was not found.');
+        if (!cat.isActive) throw new AppError('CATEGORY_INACTIVE', 'Selected category is inactive.');
+        designData.categoryId = cat.id;
+      }
+      if (parsed.isActive !== undefined) designData.isActive = parsed.isActive;
+
+      if (Object.keys(designData).length > 0) {
+        await tx.productDesign.update({
+          where: { id: existing.designId },
+          data: designData,
+        });
+      }
+
+      const variantData = {};
+      if (parsed.unitType !== undefined) {
+        variantData.unitType = targetUnitMeta.unitType;
+        variantData.allowDecimalQty = targetUnitMeta.allowDecimalQty;
+      }
+      if (parsed.sellingPricePkr !== undefined) {
+        const paisa = parsePkrToPaisa(parsed.sellingPricePkr, { allowNegative: false });
+        if (paisa <= 0n) {
+          throw new AppError('VALIDATION_ERROR', 'Selling price must be greater than Rs. 0.');
+        }
+        variantData.sellingPricePaisa = paisa;
+      }
+      if (parsed.lowStockThreshold !== undefined) {
+        variantData.lowStockThreshold = parsed.lowStockThreshold;
+      }
+      if (parsed.packSizeInput !== undefined) {
+        variantData.packSizeBase =
+          parsed.packSizeInput && parsed.packSizeInput.trim() !== ''
+            ? parseQtyInputToBase(parsed.packSizeInput, targetUnitMeta.qtyScale)
+            : null;
+      }
+      if (parsed.packUnitLabel !== undefined) {
+        variantData.packUnitLabel = parsed.packUnitLabel?.trim() || null;
+      }
+      if (parsed.isQuickTap !== undefined) {
+        variantData.isQuickTap = parsed.isQuickTap;
+      }
+      if (parsed.quickTapOrder !== undefined) {
+        variantData.quickTapOrder = parsed.quickTapOrder;
+      }
+      if (parsed.isActive !== undefined) {
+        variantData.isActive = parsed.isActive;
+      }
+
+      if (Object.keys(variantData).length > 0) {
+        await tx.productVariant.update({
+          where: { id: existing.id },
+          data: variantData,
+        });
+      }
+
+      if (parsed.deactivateBarcodeIds.length > 0) {
+        await tx.barcode.updateMany({
+          where: {
+            id: { in: parsed.deactivateBarcodeIds },
+            variantId: existing.id,
+            isActive: true,
+          },
+          data: {
+            isActive: false,
+            isPrimary: false,
+            deactivatedAt: new Date(),
+          },
+        });
+      }
+
+      if (newBarcodes.length > 0) {
+        const existingMatches = await tx.barcode.findMany({
+          where: { code: { in: newBarcodes.map((b) => b.code) } },
+          include: {
+            variant: { include: { design: { select: { name: true } } } },
+          },
+        });
+        const activeConflict = existingMatches.find((b) => b.isActive);
+        if (activeConflict) {
+          throw new AppError(
+            'DUPLICATE_BARCODE',
+            `Barcode "${activeConflict.code}" is already assigned to "${activeConflict.variant?.design?.name || activeConflict.variantId}".`,
+          );
+        }
+        const inactiveByCode = new Map(
+          existingMatches.filter((b) => !b.isActive).map((b) => [b.code, b]),
+        );
+
+        const hasActivePrimary = await tx.barcode.count({
+          where: { variantId: existing.id, isActive: true, isPrimary: true },
+        });
+
+        for (let i = 0; i < newBarcodes.length; i += 1) {
+          const bc = newBarcodes[i];
+          const prevInactive = inactiveByCode.get(bc.code);
+          if (prevInactive) {
+            await tx.barcode.update({
+              where: { id: prevInactive.id },
+              data: {
+                variantId: existing.id,
+                type: 'SUPPLIER_MAPPED',
+                symbology: bc.symbology,
+                isPrimary: hasActivePrimary === 0 && i === 0,
+                isActive: true,
+                assignedAt: new Date(),
+                deactivatedAt: null,
+                replacedByCode: null,
+                reason: bc.label,
+              },
+            });
+          } else {
+            await tx.barcode.create({
+              data: {
+                code: bc.code,
+                variantId: existing.id,
+                type: 'SUPPLIER_MAPPED',
+                symbology: bc.symbology,
+                isPrimary: hasActivePrimary === 0 && i === 0,
+                isActive: true,
+                reason: bc.label,
+              },
+            });
+          }
+        }
+      }
+
+      await recordAudit(tx, {
+        actorId: actor?.actorId ?? 'owner',
+        actorName: actor?.actorName ?? 'Shop Owner',
+        action: 'GROCERY_PRODUCT_UPDATE',
+        entityType: 'ProductVariant',
+        entityId: existing.id,
+        after: {
+          name: designData.name ?? existing.design.name,
+          addedBarcodes: newBarcodes.length,
+          deactivatedBarcodes: parsed.deactivateBarcodeIds.length,
+        },
+      });
+    }),
+  );
+
+  const full = await prisma.productVariant.findUnique({
+    where: { id: parsed.id },
+    include: PRODUCT_INCLUDE,
+  });
+  return serializeGroceryProduct(full);
+}
+
+module.exports = {
+  listGroceryProducts,
+  createGroceryProduct,
+  updateGroceryProduct,
+  ensureDefaultGroceryAttributes,
+  detectSupplierSymbology,
+};

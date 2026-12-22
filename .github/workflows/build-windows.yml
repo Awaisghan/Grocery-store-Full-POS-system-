@@ -1,0 +1,58 @@
+name: Build POSHAK Windows Installer (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies and rebuild native modules for Electron
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Run lint check
+        run: npm run lint
+
+      - name: Build Windows NSIS installer (.exe)
+        run: npm run dist:win -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Verify Prisma client and native SQLite unpacked cleanly
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "release\win-unpacked\resources\app.asar.unpacked\node_modules\.prisma\client\default.js")) {
+            Write-Error "Missing .prisma/client/default.js in unpacked resources!"
+            exit 1
+          }
+          $sqliteNodes = Get-ChildItem -Path "release\win-unpacked\resources\app.asar.unpacked\node_modules\better-sqlite3" -Recurse -Filter "*.node" -ErrorAction SilentlyContinue
+          if (-not $sqliteNodes) {
+            Write-Error "Missing better-sqlite3 native .node binary in unpacked resources!"
+            exit 1
+          }
+          Write-Host "Verified .prisma/client and better-sqlite3 ($($sqliteNodes.Count) .node files) are packaged cleanly."
+
+      - name: Upload POSHAK Windows Installer (.exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: POSHAK-Windows-Installer
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 30
