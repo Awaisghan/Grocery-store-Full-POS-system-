@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Private Ed25519 license signing key (NEVER commit or distribute!)
+.license-private.pem

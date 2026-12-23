@@ -205,4 +205,8 @@ contextBridge.exposeInMainWorld('poshak', {
     restore: (payload) => ipcRenderer.invoke('poshak:backups:restore', payload),
     delete: (payload) => ipcRenderer.invoke('poshak:backups:delete', payload),
   },
+  license: {
+    getStatus: () => ipcRenderer.invoke('poshak:license:status'),
+    activate: (payload) => ipcRenderer.invoke('poshak:license:activate', payload),
+  },
 });

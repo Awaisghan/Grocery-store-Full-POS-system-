@@ -16,7 +16,6 @@ import {
   Zap,
 } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
-import { Card } from '../../components/ui/Card';
 import { CurrencyInput } from '../../components/ui/CurrencyInput';
 import { Modal } from '../../components/ui/Modal';
 import { useBarcodeScanner } from '../../hooks/useBarcodeScanner';
@@ -963,11 +962,11 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Top Bar: Unified Scan / Search + Hold/Park Actions (Counter stays BLANK until scan/search!) */}
-      <Card>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+    <div className="pos-counter-viewport">
+      {/* Top Bar: Unified Scan / Search + Hold/Park Actions (Pinned at top — never scrolls away!) */}
+      <div className="pos-panel" style={{ flexShrink: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <form
               onSubmit={(e) => void handleUnifiedBarSubmit(e)}
               style={{ position: 'relative', flex: '1 1 360px', display: 'flex', gap: 8 }}
@@ -1212,12 +1211,12 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
             </div>
           )}
         </div>
-      </Card>
+      </div>
 
-      {error && <div className="alert alert-error" style={{ marginBottom: 0 }}>{error}</div>}
-      {holdMessage && <div className="alert alert-success" style={{ marginBottom: 0 }}>{holdMessage}</div>}
+      {error && <div className="alert alert-error" style={{ marginBottom: 0, padding: '6px 10px', fontSize: 12.5, flexShrink: 0 }}>{error}</div>}
+      {holdMessage && <div className="alert alert-success" style={{ marginBottom: 0, padding: '6px 10px', fontSize: 12.5, flexShrink: 0 }}>{holdMessage}</div>}
       {lastSale && (
-        <div className="alert alert-success" style={{ marginBottom: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div className="alert alert-success" style={{ marginBottom: 0, padding: '6px 10px', fontSize: 12.5, flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
             <strong>Bill Complete: {lastSale.invoiceNo}</strong> · Total {lastSale.grandTotalDisplay} · Change{' '}
             <strong>{lastSale.payments[0]?.changeReturnedDisplay ?? 'Rs 0'}</strong>
@@ -1226,31 +1225,33 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
           <button
             type="button"
             className="btn btn-primary"
-            style={{ padding: '5px 12px', fontSize: 12 }}
+            style={{ padding: '4px 10px', fontSize: 12 }}
             disabled={printingReceipt}
             onClick={() => void printReceiptForSale(lastSale.id, true)}
           >
-            <Printer size={14} />
+            <Printer size={13} />
             {printingReceipt ? 'Printing...' : 'Reprint Receipt'}
           </button>
         </div>
       )}
 
-      {/* Center: Full-Width Horizontal Bill Table (Clean & Blank Until Scanned!) */}
-      <Card>
+      {/* Main Split Workspace: Left = Full-Height Bill Table, Right = Clean Cashier Payment Panel */}
+      <div className="pos-main-split">
+        <div className="pos-panel pos-bill-panel">
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            marginBottom: 10,
+            marginBottom: 6,
+            flexShrink: 0,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <span style={{ fontWeight: 700, fontSize: 14, color: '#14532d' }}>
-              Current Customer Bill ({cart.length} {cart.length === 1 ? 'item' : 'items'})
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 700, fontSize: 13.5, color: '#14532d' }}>
+              Current Bill ({cart.length} {cart.length === 1 ? 'item' : 'items'})
             </span>
-            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
               <strong>F3</strong> Qty · <strong>F12</strong> Cash (2× Enter = Print) · <strong>F8</strong> Print · <strong>F9</strong> Scan
             </span>
           </div>
@@ -1258,7 +1259,7 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
             <button
               type="button"
               className="btn"
-              style={{ padding: '4px 10px', fontSize: 12, color: '#b91c1c' }}
+              style={{ padding: '3px 8px', fontSize: 11.5, color: '#b91c1c' }}
               onClick={() => {
                 setCart([]);
                 setClientRequestId(makeClientRequestId());
@@ -1272,23 +1273,24 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
         {cart.length === 0 ? (
           <div
             style={{
-              minHeight: 210,
+              flex: 1,
+              minHeight: 140,
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 8,
+              gap: 6,
               border: '1.5px dashed #cbd5e1',
-              borderRadius: 10,
+              borderRadius: 8,
               background: '#f8fafc',
               color: '#64748b',
             }}
           >
-            <ScanBarcode size={34} color="#15803d" strokeWidth={1.6} />
-            <div style={{ fontWeight: 700, fontSize: 15, color: '#0f172a' }}>
+            <ScanBarcode size={30} color="#15803d" strokeWidth={1.6} />
+            <div style={{ fontWeight: 700, fontSize: 14, color: '#0f172a' }}>
               Counter Ready — Bill Khali Hai
             </div>
-            <div style={{ fontSize: 12.5 }}>
+            <div style={{ fontSize: 12 }}>
               USB scanner se barcode scan karein ya upar product ka naam search karein.
             </div>
           </div>
@@ -1792,124 +1794,73 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
             </table>
           </div>
         )}
-      </Card>
 
-      {/* Bottom: Horizontal Checkout & Payment Strip */}
-      <Card>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr', gap: 16, alignItems: 'start' }}>
-          {/* Bottom-Left: Customer / Udhaar & Invoice Discount */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#14532d' }}>Customer Account / Udhaar (Optional)</div>
-              <select
-                className="input"
-                value={selectedCustomerId}
-                onChange={(e) => {
-                  setClientRequestId(makeClientRequestId());
-                  setSelectedCustomerId(e.target.value);
-                }}
-              >
-                <option value="">Walk-in Customer (Cash Sale)</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.customerCode} · {c.name} {c.phone ? `(${c.phone})` : ''}
-                  </option>
-                ))}
-              </select>
-
-              {selectedCustomerDetail && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
-                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', color: 'var(--text-secondary)' }}>
-                    <span>Outstanding: <strong>{selectedCustomerDetail.totalInvoiceDueDisplay}</strong></span>
-                    <span>Advance: <strong>{selectedCustomerDetail.paymentAdvanceAvailableDisplay}</strong></span>
-                    {selectedCustomerDetail.creditLimitDisplay && (
-                      <span>Limit: <strong>{selectedCustomerDetail.creditLimitDisplay}</strong></span>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <input
-                        type="checkbox"
-                        checked={isCreditSale}
-                        onChange={(e) => {
-                          setClientRequestId(makeClientRequestId());
-                          setIsCreditSale(e.target.checked);
-                        }}
-                      />
-                      Allow Credit / Udhaar Sale
-                    </label>
-
-                    {BigInt(selectedCustomerDetail.paymentAdvanceAvailablePaisa) > 0n && (
-                      <div style={{ width: 170 }}>
-                        <CurrencyInput
-                          label="Apply Advance (PKR)"
-                          value={advanceAppliedPkr}
-                          required={false}
-                          onChange={(val) => {
-                            setClientRequestId(makeClientRequestId());
-                            setAdvanceAppliedPkr(val);
-                          }}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {selectedCustomerDetail.creditLimitPaisa !== null &&
-                    totals.creditDue > 0n &&
-                    BigInt(selectedCustomerDetail.totalInvoiceDuePaisa) + totals.creditDue >
-                      BigInt(selectedCustomerDetail.creditLimitPaisa) && (
-                      <div className="alert alert-error" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        <span>
-                          Credit limit ({selectedCustomerDetail.creditLimitDisplay}) will be exceeded.
-                        </span>
-                        <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
-                          <input
-                            type="checkbox"
-                            checked={overrideCreditLimit}
-                            onChange={(e) => setOverrideCreditLimit(e.target.checked)}
-                          />
-                          Owner Override Credit Limit
-                        </label>
-                        {overrideCreditLimit && (
-                          <input
-                            className="input"
-                            placeholder="Mandatory owner override reason..."
-                            value={creditLimitOverrideReason}
-                            onChange={(e) => setCreditLimitOverrideReason(e.target.value)}
-                          />
-                        )}
-                      </div>
-                    )}
-                </div>
+          {/* Bill Table Summary Strip (always visible right under the items!) */}
+          <div
+            style={{
+              marginTop: 8,
+              padding: '7px 12px',
+              borderRadius: 8,
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 12,
+              fontSize: 13,
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', color: '#334155' }}>
+              <span>Items: <strong>{cart.length}</strong></span>
+              <span>Subtotal: <strong className="tabular-nums">{formatPaisaToDisplay(totals.subtotal)}</strong></span>
+              {totals.invDisc > 0n && (
+                <span>Bill Disc: <strong className="tabular-nums" style={{ color: '#b91c1c' }}>−{formatPaisaPlain(totals.invDisc)}</strong></span>
               )}
             </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <CurrencyInput
-                label="Bill Discount (PKR)"
-                value={invoiceDiscountPkr}
-                required={false}
-                onChange={(val) => {
-                  setClientRequestId(makeClientRequestId());
-                  setInvoiceDiscountPkr(val);
-                }}
-              />
-              <div>
-                <label className="field-label">Bill Note (Optional)</label>
-                <input
-                  className="input"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Optional note..."
-                />
-              </div>
+            <div
+              style={{
+                padding: '3px 10px',
+                borderRadius: 999,
+                background: totals.totalMargin >= 0n ? '#dcfce7' : '#fee2e2',
+                border: `1px solid ${totals.totalMargin >= 0n ? '#86efac' : '#fca5a5'}`,
+                color: totals.totalMargin >= 0n ? '#14532d' : '#991b1b',
+                fontWeight: 700,
+                fontSize: 13,
+              }}
+            >
+              Total Margin{totals.hasUnknownCost ? ' *' : ''}:{' '}
+              <span className="tabular-nums">{formatPaisaPlain(totals.totalMargin)}</span>
             </div>
           </div>
+        </div>
 
-          {/* Bottom-Right: Cash Received, Net Payable & Confirm Buttons */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div>
+        {/* Right: Spacious, Crystal-Clear Cashier Payment Panel */}
+        <div className="pos-panel pos-pay-panel">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {/* 1. Big Unmistakable Payable Total */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #14532d 0%, #15803d 100%)',
+                color: '#ffffff',
+                borderRadius: 10,
+                padding: '12px 14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+              }}
+            >
+              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#bbf7d0' }}>
+                Payable Total
+              </span>
+              <span className="tabular-nums" style={{ fontSize: 26, fontWeight: 800, lineHeight: 1.15 }}>
+                {formatPaisaToDisplay(totals.grandTotal)}
+              </span>
+            </div>
+
+            {/* 2. Cash Received [F12] + Quick Cash */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <CurrencyInput
                 inputRef={cashReceivedInputRef}
                 label={isCreditSale ? 'Cash Paid Now (PKR) [F12]' : 'Cash Received (PKR) * [F12]'}
@@ -1953,7 +1904,6 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
               {cashEnterArmed && (
                 <div
                   style={{
-                    marginTop: 4,
                     padding: '4px 8px',
                     borderRadius: 6,
                     background: '#dcfce7',
@@ -1961,134 +1911,235 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                     color: '#14532d',
                     fontSize: 12,
                     fontWeight: 700,
+                    textAlign: 'center',
                   }}
                 >
-                  Press Enter again to Print Bill (Enter 2/2)
+                  Press Enter again to Print Bill (2/2)
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
+                <button
+                  type="button"
+                  className="pos-quick-cash-chip pos-quick-cash-exact"
+                  style={{ padding: '4px 2px', fontSize: 11.5 }}
+                  disabled={cart.length === 0}
+                  onClick={() => {
+                    const netCashDue =
+                      totals.grandTotal > totals.advApplied
+                        ? totals.grandTotal - totals.advApplied
+                        : 0n;
+                    const whole = netCashDue / 100n;
+                    const frac = netCashDue % 100n;
+                    const exactStr =
+                      frac === 0n
+                        ? whole.toString()
+                        : `${whole.toString()}.${frac.toString().padStart(2, '0')}`;
+                    setClientRequestId(makeClientRequestId());
+                    setAmountReceivedPkr(exactStr);
+                  }}
+                >
+                  Exact
+                </button>
+                {['500', '1000', '2000', '5000'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className="pos-quick-cash-chip"
+                    style={{ padding: '4px 2px', fontSize: 11.5 }}
+                    disabled={cart.length === 0}
+                    onClick={() => {
+                      setClientRequestId(makeClientRequestId());
+                      setAmountReceivedPkr(preset);
+                    }}
+                  >
+                    {Number(preset) >= 1000 ? `${Number(preset) / 1000}k` : preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 3. Live Change / Udhaar Banner */}
+            {totals.creditDue > 0n ? (
+              <div
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  background: '#fef2f2',
+                  border: '1.5px solid #fca5a5',
+                  color: '#991b1b',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 700 }}>Udhaar Due</span>
+                <strong className="tabular-nums" style={{ fontSize: 17 }}>
+                  {formatPaisaToDisplay(totals.creditDue)}
+                </strong>
+              </div>
+            ) : (
+              totals.change !== null && (
+                <div
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: 8,
+                    background: '#eff6ff',
+                    border: '1.5px solid #93c5fd',
+                    color: '#1e40af',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
+                  <span style={{ fontSize: 12, fontWeight: 700 }}>Change to Return</span>
+                  <strong className="tabular-nums" style={{ fontSize: 17 }}>
+                    {formatPaisaToDisplay(totals.change)}
+                  </strong>
+                </div>
+              )
+            )}
+
+            {/* 4. Bill Discount & Note */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 3 }}>
+                  Bill Discount
+                </label>
+                <CurrencyInput
+                  label=""
+                  compact
+                  value={invoiceDiscountPkr}
+                  required={false}
+                  onChange={(val) => {
+                    setClientRequestId(makeClientRequestId());
+                    setInvoiceDiscountPkr(val);
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 3 }}>
+                  Bill Note
+                </label>
+                <input
+                  className="input"
+                  style={{ padding: '4px 7px', fontSize: 12 }}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Optional..."
+                />
+              </div>
+            </div>
+
+            {/* 5. Customer / Udhaar Account */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 700, color: '#14532d' }}>
+                Customer / Udhaar (Optional)
+              </label>
+              <select
+                className="input"
+                style={{ padding: '6px 8px', fontSize: 12.5 }}
+                value={selectedCustomerId}
+                onChange={(e) => {
+                  setClientRequestId(makeClientRequestId());
+                  setSelectedCustomerId(e.target.value);
+                }}
+              >
+                <option value="">Walk-in Customer (Cash Sale)</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.customerCode} · {c.name} {c.phone ? `(${c.phone})` : ''}
+                  </option>
+                ))}
+              </select>
+
+              {selectedCustomerDetail && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 11.5, background: '#f8fafc', padding: '7px 9px', borderRadius: 6, border: '1px solid var(--border)' }}>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', color: 'var(--text-secondary)' }}>
+                    <span>Due: <strong>{selectedCustomerDetail.totalInvoiceDueDisplay}</strong></span>
+                    <span>Adv: <strong>{selectedCustomerDetail.paymentAdvanceAvailableDisplay}</strong></span>
+                  </div>
+
+                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      checked={isCreditSale}
+                      onChange={(e) => {
+                        setClientRequestId(makeClientRequestId());
+                        setIsCreditSale(e.target.checked);
+                      }}
+                    />
+                    Allow Credit / Udhaar Sale
+                  </label>
+
+                  {BigInt(selectedCustomerDetail.paymentAdvanceAvailablePaisa) > 0n && (
+                    <CurrencyInput
+                      label="Apply Advance (PKR)"
+                      compact
+                      value={advanceAppliedPkr}
+                      required={false}
+                      onChange={(val) => {
+                        setClientRequestId(makeClientRequestId());
+                        setAdvanceAppliedPkr(val);
+                      }}
+                    />
+                  )}
+
+                  {selectedCustomerDetail.creditLimitPaisa !== null &&
+                    totals.creditDue > 0n &&
+                    BigInt(selectedCustomerDetail.totalInvoiceDuePaisa) + totals.creditDue >
+                      BigInt(selectedCustomerDetail.creditLimitPaisa) && (
+                      <div className="alert alert-error" style={{ padding: '5px 7px', marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                        <span>Credit limit ({selectedCustomerDetail.creditLimitDisplay}) exceeded.</span>
+                        <label style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={overrideCreditLimit}
+                            onChange={(e) => setOverrideCreditLimit(e.target.checked)}
+                          />
+                          Owner Override
+                        </label>
+                        {overrideCreditLimit && (
+                          <input
+                            className="input"
+                            style={{ padding: '4px 6px', fontSize: 11 }}
+                            placeholder="Override reason..."
+                            value={creditLimitOverrideReason}
+                            onChange={(e) => setCreditLimitOverrideReason(e.target.value)}
+                          />
+                        )}
+                      </div>
+                    )}
                 </div>
               )}
             </div>
-
-          {/* Fast Counter Quick-Cash Buttons (UI-only shortcut to fill Cash Received) */}
-          {cart.length > 0 && (
-            <div className="pos-quick-cash-row">
-              <span className="pos-quick-cash-label">Quick Cash:</span>
-              <button
-                type="button"
-                className="pos-quick-cash-chip pos-quick-cash-exact"
-                onClick={() => {
-                  const netCashDue =
-                    totals.grandTotal > totals.advApplied
-                      ? totals.grandTotal - totals.advApplied
-                      : 0n;
-                  const whole = netCashDue / 100n;
-                  const frac = netCashDue % 100n;
-                  const exactStr =
-                    frac === 0n
-                      ? whole.toString()
-                      : `${whole.toString()}.${frac.toString().padStart(2, '0')}`;
-                  setClientRequestId(makeClientRequestId());
-                  setAmountReceivedPkr(exactStr);
-                }}
-              >
-                Exact
-              </button>
-              {['500', '1000', '2000', '5000'].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className="pos-quick-cash-chip"
-                  onClick={() => {
-                    setClientRequestId(makeClientRequestId());
-                    setAmountReceivedPkr(preset);
-                  }}
-                >
-                  Rs. {Number(preset).toLocaleString()}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Bold Counter Totals Display */}
-          <div className="pos-totals-box">
-            <div className="pos-totals-row">
-              <span>Subtotal (after item discounts)</span>
-              <strong className="tabular-nums">{formatPaisaToDisplay(totals.subtotal)}</strong>
-            </div>
-            <div className="pos-totals-row">
-              <span>Invoice Discount</span>
-              <span className="tabular-nums">−{formatPaisaToDisplay(totals.invDisc)}</span>
-            </div>
-            {cart.length > 0 && (
-              <div
-                className="pos-totals-row"
-                style={{
-                  padding: '6px 10px',
-                  borderRadius: 6,
-                  background: totals.totalMargin >= 0n ? '#f0fdf4' : '#fef2f2',
-                  border: `1px solid ${totals.totalMargin >= 0n ? '#86efac' : '#fecaca'}`,
-                  color: totals.totalMargin >= 0n ? '#14532d' : '#991b1b',
-                  fontWeight: 700,
-                }}
-              >
-                <span>
-                  Total Margin (Profit){totals.hasUnknownCost ? ' *' : ''}
-                </span>
-                <strong className="tabular-nums" style={{ fontSize: 15 }}>
-                  {formatPaisaPlain(totals.totalMargin)}
-                </strong>
-              </div>
-            )}
-            {totals.advApplied > 0n && (
-              <div className="pos-totals-row">
-                <span>Advance Applied</span>
-                <span className="tabular-nums">−{formatPaisaToDisplay(totals.advApplied)}</span>
-              </div>
-            )}
-
-            <div className="pos-payable-banner">
-              <span className="pos-payable-label">Payable Total</span>
-              <span className="pos-payable-amount tabular-nums">
-                {formatPaisaToDisplay(totals.grandTotal)}
-              </span>
-            </div>
-
-            {totals.creditDue > 0n && (
-              <div className="pos-due-banner">
-                <span>Credit / Udhaar Due</span>
-                <strong className="tabular-nums">{formatPaisaToDisplay(totals.creditDue)}</strong>
-              </div>
-            )}
-            {totals.change !== null && (
-              <div className="pos-change-banner">
-                <span>Change to Return</span>
-                <strong className="tabular-nums">{formatPaisaToDisplay(totals.change)}</strong>
-              </div>
-            )}
           </div>
 
-          <div className="pos-checkout-actions">
+          {/* 6. Big Clear Action Buttons Pinned at Bottom of Right Panel */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 8, borderTop: '1px solid #e2e8f0' }}>
             <button
               type="button"
-              className="btn pos-checkout-secondary"
-              disabled={checkingOut || cart.length === 0}
-              onClick={() => void handleCheckout(false)}
-            >
-              <ShoppingBag size={16} />
-              {checkingOut ? 'Processing...' : 'Confirm Sale'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary pos-checkout-primary"
+              className="btn btn-primary"
+              style={{ width: '100%', padding: '11px 14px', fontSize: 14.5, fontWeight: 800, justifyContent: 'center' }}
               disabled={checkingOut || cart.length === 0}
               onClick={() => void handleCheckout(true)}
             >
               <Printer size={17} />
               {checkingOut ? 'Processing...' : 'Confirm & Print (F8)'}
             </button>
-          </div>
+            <button
+              type="button"
+              className="btn"
+              style={{ width: '100%', padding: '8px 12px', fontSize: 13, fontWeight: 700, justifyContent: 'center' }}
+              disabled={checkingOut || cart.length === 0}
+              onClick={() => void handleCheckout(false)}
+            >
+              <ShoppingBag size={15} />
+              {checkingOut ? 'Processing...' : 'Confirm Sale (No Print)'}
+            </button>
           </div>
         </div>
-      </Card>
+      </div>
 
       {/* Weight / Amount-to-Weight Quick-Entry Modal */}
       <Modal

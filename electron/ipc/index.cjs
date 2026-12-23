@@ -19,6 +19,7 @@ const { registerCashIpc } = require('./cash.ipc.cjs');
 const { registerExpensesIpc } = require('./expenses.ipc.cjs');
 const { registerReportsIpc } = require('./reports.ipc.cjs');
 const { registerBackupsIpc } = require('./backups.ipc.cjs');
+const { registerLicenseIpc } = require('./license.ipc.cjs');
 
 /**
  * Registers all domain IPC handlers through the centralized secure registrar.
@@ -47,6 +48,7 @@ function registerAllIpc(ctx) {
     registerIpc: register,
     sessionStore: ctx.sessionStore,
   });
+  registerLicenseIpc({ registerIpc: register });
   registerSystemIpc({
     registerIpc: register,
     app: ctx.app,

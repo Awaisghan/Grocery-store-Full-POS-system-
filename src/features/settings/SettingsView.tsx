@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Lock, Save } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
-import type { AppSettingItem } from '../../types/ipc';
+import type { AppSettingItem, LicenseStatus } from '../../types/ipc';
 
 interface SettingsViewProps {
   onPasswordChanged: () => void;
@@ -28,6 +28,12 @@ export function SettingsView({ onPasswordChanged }: SettingsViewProps) {
   const [showPasswords, setShowPasswords] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const [license, setLicense] = useState<LicenseStatus | null>(null);
+  const [renewalKeyInput, setRenewalKeyInput] = useState('');
+  const [renewing, setRenewing] = useState(false);
+  const [renewalMsg, setRenewalMsg] = useState<string | null>(null);
+  const [renewalError, setRenewalError] = useState<string | null>(null);
 
   const fetchSettings = useCallback(async () => {
     if (!window.poshak?.settings) {
@@ -59,6 +65,11 @@ export function SettingsView({ onPasswordChanged }: SettingsViewProps) {
         setError(err instanceof Error ? err.message : 'Failed to load settings.');
         setLoading(false);
       });
+    window.poshak?.license?.getStatus().then((res) => {
+      if (!cancelled && res.ok) {
+        setLicense(res.data);
+      }
+    });
     return () => {
       cancelled = true;
     };
@@ -305,6 +316,68 @@ export function SettingsView({ onPasswordChanged }: SettingsViewProps) {
           </div>
         </div>
       </Card>
+
+      {license && (
+        <Card
+          title="Software License & Monthly Renewal"
+          subtitle="Offline machine-locked subscription (PKR 3,000 / month · renews on 3rd of each month)."
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 520, fontSize: 13 }}>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span>
+                Machine ID: <strong className="mono">{license.machineId}</strong>
+              </span>
+              <span>
+                Valid Until: <strong>{license.expiresOn ?? 'Not activated'}</strong>
+              </span>
+              <Badge variant={license.isActive ? 'success' : 'danger'}>{license.status}</Badge>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Developer Contact: <strong>{license.developerName}</strong> · WhatsApp:{' '}
+              <strong>{license.developerWhatsapp}</strong> · {license.developerWebsite}
+            </div>
+            {renewalError && <div className="alert alert-error" style={{ marginBottom: 0 }}>{renewalError}</div>}
+            {renewalMsg && <div className="alert alert-success" style={{ marginBottom: 0 }}>{renewalMsg}</div>}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                className="input mono"
+                style={{ flex: '1 1 260px', fontSize: 12 }}
+                placeholder="Paste next month renewal key (SAG1....)"
+                value={renewalKeyInput}
+                onChange={(e) => setRenewalKeyInput(e.target.value)}
+                disabled={renewing}
+              />
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={renewing || !renewalKeyInput.trim()}
+                onClick={async () => {
+                  if (!window.poshak?.license) return;
+                  setRenewing(true);
+                  setRenewalError(null);
+                  setRenewalMsg(null);
+                  try {
+                    const res = await window.poshak.license.activate({ key: renewalKeyInput.trim() });
+                    if (!res.ok) {
+                      setRenewalError(res.error.message);
+                      return;
+                    }
+                    setLicense(res.data);
+                    setRenewalKeyInput('');
+                    setRenewalMsg(`Subscription renewed! Valid until ${res.data.expiresOn}.`);
+                  } finally {
+                    setRenewing(false);
+                  }
+                }}
+              >
+                <KeyRound size={14} />
+                {renewing ? 'Activating...' : 'Apply Renewal Key'}
+              </button>
+            </div>
+          </div>
+        </Card>
+      )}
     </form>
   );
 }

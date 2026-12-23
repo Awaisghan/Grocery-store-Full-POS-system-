@@ -7,7 +7,7 @@ export function PosWorkspace() {
   const [tab, setTab] = useState<'checkout' | 'returns' | 'history'>('checkout');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button
           type="button"

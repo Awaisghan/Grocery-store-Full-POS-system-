@@ -3371,6 +3371,10 @@ export interface PoshakBridge {
     restore: (payload: { name: string; password: string }) => Promise<IpcResult<BackupRestoreResult>>;
     delete: (payload: { name: string }) => Promise<IpcResult<{ deleted: boolean; name: string }>>;
   };
+  license?: {
+    getStatus: () => Promise<IpcResult<LicenseStatus>>;
+    activate: (payload: { key: string }) => Promise<IpcResult<LicenseStatus>>;
+  };
 }
 
 export type CashMovementCategory =
@@ -3857,6 +3861,23 @@ export interface BackupRestoreResult {
   name: string;
   kind: 'WORKSPACE_BUNDLE' | 'SQLITE_FILE';
   requiresRelogin: boolean;
+}
+
+export type LicenseStateCode = 'ACTIVE' | 'UNACTIVATED' | 'EXPIRED' | 'INVALID' | 'CLOCK_TAMPERED';
+
+export interface LicenseStatus {
+  status: LicenseStateCode;
+  isActive: boolean;
+  machineId: string;
+  expiresOn: string | null;
+  daysRemaining: number | null;
+  todayYmd: string;
+  showRenewalNotice: boolean;
+  message: string | null;
+  developerName: string;
+  developerWebsite: string;
+  developerWhatsapp: string;
+  monthlyFeeDisplay: string;
 }
 
 declare global {

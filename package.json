@@ -11,6 +11,7 @@
     "test": "node scripts/run-vitest.cjs",
     "test:run": "node scripts/run-vitest.cjs run",
     "seed:load-test": "node scripts/seed-demo-load.cjs",
+    "license:keygen": "node scripts/generate-license-key.cjs",
     "postinstall": "electron-builder install-app-deps",
     "pack:dir": "npm run build && electron-builder --dir",
     "dist:win": "npm run build && electron-builder --win nsis",

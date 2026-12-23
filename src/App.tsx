@@ -6,6 +6,8 @@ import { Card } from './components/ui/Card';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { LoginView } from './features/auth/LoginView';
 import { SetupOwnerView } from './features/auth/SetupOwnerView';
+import { LicenseActivationView } from './features/license/LicenseActivationView';
+import { RenewalNoticeBanner } from './features/license/RenewalNoticeBanner';
 import { ProductsWorkspace } from './features/products/ProductsWorkspace';
 import { PurchasesSuppliersWorkspace } from './features/purchases/PurchasesSuppliersWorkspace';
 import { PosWorkspace } from './features/pos/PosWorkspace';
@@ -15,9 +17,11 @@ import { CashExpensesWorkspace } from './features/cash/CashExpensesWorkspace';
 import { DashboardWorkspace } from './features/dashboard/DashboardWorkspace';
 import { ReportsWorkspace } from './features/reports/ReportsWorkspace';
 import { SettingsSystemWorkspace } from './features/settings/SettingsSystemWorkspace';
-import type { AuthStatus, SystemHealth, SystemInfo } from './types/ipc';
+import type { AuthStatus, LicenseStatus, SystemHealth, SystemInfo } from './types/ipc';
 
 export function App() {
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
+  const [licenseChecked, setLicenseChecked] = useState<boolean>(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
@@ -25,6 +29,20 @@ export function App() {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+
+  const fetchLicenseStatus = useCallback(async () => {
+    if (!window.poshak?.license) {
+      return null as LicenseStatus | null;
+    }
+    const res = await window.poshak.license.getStatus();
+    return res.ok ? res.data : null;
+  }, []);
+
+  const refreshLicense = useCallback(async () => {
+    const lic = await fetchLicenseStatus();
+    setLicenseStatus(lic);
+    setLicenseChecked(true);
+  }, [fetchLicenseStatus]);
 
   const fetchAuthStatus = useCallback(async () => {
     if (!window.poshak?.auth) {
@@ -85,9 +103,11 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchAuthStatus()
-      .then(async (authRes) => {
+    Promise.all([fetchLicenseStatus(), fetchAuthStatus()])
+      .then(async ([licRes, authRes]) => {
         if (cancelled) return;
+        setLicenseStatus(licRes);
+        setLicenseChecked(true);
         setAuthStatus(authRes.status);
         setAuthError(authRes.error);
 
@@ -101,12 +121,13 @@ export function App() {
       })
       .catch((err) => {
         if (cancelled) return;
+        setLicenseChecked(true);
         setAuthError(err instanceof Error ? err.message : 'Failed to check authentication.');
       });
     return () => {
       cancelled = true;
     };
-  }, [fetchAuthStatus, fetchSystemStatus]);
+  }, [fetchLicenseStatus, fetchAuthStatus, fetchSystemStatus]);
 
   const handleRefreshSystem = useCallback(async () => {
     setLoading(true);
@@ -142,13 +163,25 @@ export function App() {
     );
   }
 
-  if (!authStatus) {
+  if (!licenseChecked || !authStatus) {
     return (
       <div style={{ padding: 32, maxWidth: 420, margin: '64px auto' }}>
         <Card title="S.A Grocery Store">
           <p style={{ margin: 0, color: 'var(--text-muted)' }}>Checking security status...</p>
         </Card>
       </div>
+    );
+  }
+
+  if (licenseStatus && !licenseStatus.isActive) {
+    return (
+      <ErrorBoundary>
+        <LicenseActivationView
+          license={licenseStatus}
+          onActivated={(next) => setLicenseStatus(next)}
+          onRetryStatus={() => void refreshLicense()}
+        />
+      </ErrorBoundary>
     );
   }
 
@@ -182,6 +215,14 @@ export function App() {
         userEmail={authStatus.user?.email}
         onLogout={() => void handleLogout()}
       >
+        {licenseStatus && (
+          <div style={{ margin: '-16px -16px 14px -16px' }}>
+            <RenewalNoticeBanner
+              license={licenseStatus}
+              onRenewed={(next) => setLicenseStatus(next)}
+            />
+          </div>
+        )}
         {normalizedKey === 'dashboard' ? (
           <DashboardWorkspace
             info={info}
