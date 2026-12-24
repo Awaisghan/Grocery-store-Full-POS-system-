@@ -2665,6 +2665,7 @@ export interface PoshakBridge {
       includeInactive?: boolean;
     }) => Promise<IpcResult<GroceryProductPage>>;
     create: (payload: {
+      itemCode?: string | null;
       name: string;
       brand?: string | null;
       categoryId: string;
@@ -2684,6 +2685,7 @@ export interface PoshakBridge {
     }) => Promise<IpcResult<GroceryProductItem>>;
     update: (payload: {
       id: string;
+      itemCode?: string | null;
       name?: string;
       brand?: string | null;
       categoryId?: string;
@@ -2848,6 +2850,7 @@ export interface PoshakBridge {
       }>
     >;
     create: (payload: {
+      itemCode?: string | null;
       name: string;
       phone?: string | null;
       email?: string | null;
@@ -2856,6 +2859,7 @@ export interface PoshakBridge {
     }) => Promise<IpcResult<SupplierItem>>;
     update: (payload: {
       id: string;
+      itemCode?: string | null;
       name?: string;
       phone?: string | null;
       email?: string | null;
@@ -3198,6 +3202,7 @@ export interface PoshakBridge {
       }>
     >;
     create: (payload: {
+      itemCode?: string | null;
       name: string;
       phone?: string | null;
       email?: string | null;
@@ -3207,6 +3212,7 @@ export interface PoshakBridge {
     }) => Promise<IpcResult<CustomerItem>>;
     update: (payload: {
       id: string;
+      itemCode?: string | null;
       name?: string;
       phone?: string | null;
       email?: string | null;

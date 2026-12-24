@@ -53,6 +53,7 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
   // Create / Edit modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<GroceryProductItem | null>(null);
+  const [itemCode, setItemCode] = useState('');
   const [name, setName] = useState('');
   const [brand, setBrand] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -135,6 +136,7 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
 
   const openCreateModal = () => {
     setEditing(null);
+    setItemCode('');
     setName('');
     setBrand('');
     setCategoryId(categories[0]?.id ?? '');
@@ -159,6 +161,7 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
 
   const openEditModal = (item: GroceryProductItem) => {
     setEditing(item);
+    setItemCode(item.code ?? '');
     setName(item.name);
     setBrand(item.brand ?? '');
     setCategoryId(item.categoryId);
@@ -221,6 +224,7 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
       if (editing) {
         const res = await window.poshak.groceryProducts.update({
           id: editing.id,
+          itemCode: itemCode.trim() || undefined,
           name: name.trim(),
           brand: brand.trim() || null,
           categoryId,
@@ -243,6 +247,7 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
         }
       } else {
         const res = await window.poshak.groceryProducts.create({
+          itemCode: itemCode.trim() || null,
           name: name.trim(),
           brand: brand.trim() || null,
           categoryId,
@@ -576,7 +581,17 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
         <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {modalError && <div className="alert alert-error">{modalError}</div>}
 
-          <div className="grid-2">
+          <div style={{ display: 'grid', gridTemplateColumns: '0.7fr 1.3fr 1fr', gap: 10 }}>
+            <div>
+              <label className="field-label">Item # (Optional)</label>
+              <input
+                type="text"
+                className="input mono"
+                value={itemCode}
+                onChange={(e) => setItemCode(e.target.value)}
+                placeholder="Auto (e.g. 267)"
+              />
+            </div>
             <div>
               <label className="field-label">Product Name *</label>
               <input

@@ -83,10 +83,10 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
     .join('\n');
 
   const itemsHtml = sale.items
-    .map((item) => {
+    .map((item, idx) => {
       const discountLine =
         BigInt(item.discountPaisa) > 0n
-          ? `<tr><td colspan="4" class="subline" style="padding-bottom:1mm;">Item Discount: -${escapeHtml(item.discountDisplay)}</td></tr>`
+          ? `<tr><td colspan="4" class="subline" style="padding-left:3.5mm;padding-bottom:0.8mm;">Item Disc: -${escapeHtml(item.discountDisplay)}</td></tr>`
           : '';
       const qtyDisplay = item.quantityDisplay || String(item.quantity);
       const hasVariantMeta =
@@ -94,18 +94,18 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
         item.colorSnapshot &&
         item.sizeSnapshot !== 'Standard' &&
         item.colorSnapshot !== 'Default';
-      const metaText = hasVariantMeta
-        ? `(${escapeHtml(item.sizeSnapshot)} / ${escapeHtml(item.colorSnapshot)})`
-        : escapeHtml(item.unitSnapshot || item.skuSnapshot || '');
+      const variantLabel = hasVariantMeta
+        ? ` (${escapeHtml(item.sizeSnapshot)}/${escapeHtml(item.colorSnapshot)})`
+        : '';
       return `
         <tr>
-          <td colspan="4" class="item-title">${escapeHtml(item.productNameSnapshot)}</td>
+          <td colspan="4" class="item-title">${idx + 1}. ${escapeHtml(item.productNameSnapshot)}${variantLabel}</td>
         </tr>
-        <tr>
-          <td class="subline">${metaText}</td>
+        <tr class="item-nums-row">
+          <td class="subline" style="padding-left:3.5mm;"></td>
           <td class="num">${escapeHtml(qtyDisplay)}</td>
           <td class="num">${escapeHtml(item.unitPriceDisplay)}</td>
-          <td class="num"><strong>${escapeHtml(item.lineTotalDisplay)}</strong></td>
+          <td class="num amt-bold">${escapeHtml(item.lineTotalDisplay)}</td>
         </tr>
         ${discountLine}
       `;
@@ -134,32 +134,38 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: ${paperWidthMm}mm;
-      font-family: Arial, Helvetica, sans-serif;
-      font-size: ${paperWidthMm === 58 ? '7.8pt' : '8.8pt'};
-      color: #000;
-      background: #fff;
-      padding: 2.5mm;
-      line-height: 1.35;
+      font-family: 'Lucida Console', 'Courier New', Consolas, monospace;
+      font-size: ${paperWidthMm === 58 ? '7.6pt' : '8.5pt'};
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #000000;
+      background: #ffffff;
+      padding: 2.2mm;
+      line-height: 1.32;
+      -webkit-font-smoothing: none;
+      text-rendering: geometricPrecision;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
     .center { text-align: center; }
     .reprint {
-      border: 1px dashed #000;
+      border: 1.5px dashed #000000;
       padding: 1mm;
       margin-bottom: 1.5mm;
-      font-weight: 700;
+      font-weight: 800;
       text-align: center;
     }
     .double-line {
-      border-top: 2.5px double #000;
-      margin: 2mm 0;
-    }
-    .dashed-line {
-      border-top: 1px dashed #000;
+      border-top: 2.5px double #000000;
       margin: 1.8mm 0;
     }
+    .dashed-line {
+      border-top: 1.5px dashed #000000;
+      margin: 1.6mm 0;
+    }
     .brand-title-wrap {
-      padding-top: 0.5mm;
-      margin-bottom: 1.2mm;
+      padding-top: 0.4mm;
+      margin-bottom: 1mm;
     }
     .brand-monogram {
       font-family: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
@@ -167,15 +173,17 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
       font-weight: 800;
       letter-spacing: 0.06em;
       line-height: 0.95;
+      color: #000000;
     }
     .brand-store-sub {
       font-family: Georgia, 'Times New Roman', serif;
       font-size: ${paperWidthMm === 58 ? '9.5pt' : '11.5pt'};
-      font-weight: 700;
+      font-weight: 800;
       letter-spacing: 0.16em;
       padding-left: 0.16em;
       text-transform: uppercase;
-      margin-top: 0.6mm;
+      margin-top: 0.5mm;
+      color: #000000;
     }
     .brand-custom-name {
       font-family: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
@@ -183,23 +191,25 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
       font-weight: 800;
       letter-spacing: 0.03em;
       line-height: 1.1;
+      color: #000000;
     }
     .brand-swoosh {
       display: block;
       margin: 0.8mm auto 1.2mm;
     }
     .shop-tagline {
-      font-size: ${paperWidthMm === 58 ? '6.8pt' : '7.6pt'};
-      font-weight: 600;
-      letter-spacing: 0.05em;
+      font-size: ${paperWidthMm === 58 ? '6.8pt' : '7.5pt'};
+      font-weight: 700;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
-      margin-bottom: 1mm;
+      margin-bottom: 0.8mm;
+      color: #000000;
     }
     .address-line {
-      font-size: ${paperWidthMm === 58 ? '7.5pt' : '8.4pt'};
+      font-size: ${paperWidthMm === 58 ? '7.6pt' : '8.5pt'};
       font-weight: 700;
-      color: #000;
-      margin-bottom: 1mm;
+      color: #000000;
+      margin-bottom: 0.8mm;
     }
     .wa-row {
       display: flex;
@@ -207,8 +217,9 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
       align-items: center;
       flex-wrap: wrap;
       gap: 1.4mm;
-      font-size: ${paperWidthMm === 58 ? '7.6pt' : '8.6pt'};
-      font-weight: 700;
+      font-size: ${paperWidthMm === 58 ? '7.8pt' : '8.8pt'};
+      font-weight: 800;
+      color: #000000;
     }
     .wa-item {
       display: inline-flex;
@@ -216,45 +227,59 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
       gap: 0.8mm;
       white-space: nowrap;
     }
-    .wa-sep { opacity: 0.7; }
+    .wa-sep { color: #000000; }
     .inline-icon {
       display: inline-block;
       vertical-align: middle;
       flex-shrink: 0;
     }
-    .muted { font-size: ${paperWidthMm === 58 ? '7pt' : '7.6pt'}; color: #111; }
-    .row { display: flex; justify-content: space-between; gap: 2mm; }
+    .muted { font-size: ${paperWidthMm === 58 ? '7pt' : '7.8pt'}; font-weight: 700; color: #000000; }
+    .row { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; font-weight: 700; }
+    .meta-row { font-size: ${paperWidthMm === 58 ? '6.9pt' : '7.7pt'}; line-height: 1.4; }
+    .amt { font-family: 'Lucida Console', 'Courier New', Consolas, monospace; font-variant-numeric: tabular-nums; }
     .items-table { width: 100%; border-collapse: collapse; }
     .items-table th {
-      font-size: ${paperWidthMm === 58 ? '7pt' : '7.8pt'};
-      font-weight: 700;
-      border-bottom: 1px dashed #000;
+      font-size: ${paperWidthMm === 58 ? '7.2pt' : '8pt'};
+      font-weight: 800;
+      text-transform: uppercase;
+      border-bottom: 1.5px solid #000000;
       padding-bottom: 1mm;
       text-align: left;
+      color: #000000;
     }
-    .items-table th.num, .items-table td.num { text-align: right; white-space: nowrap; }
-    .items-table td { padding-top: 0.8mm; vertical-align: top; }
-    .item-title { font-weight: 700; padding-top: 1.4mm !important; }
-    .subline { font-size: ${paperWidthMm === 58 ? '6.8pt' : '7.4pt'}; color: #111; }
+    .items-table th.num, .items-table td.num {
+      text-align: right;
+      white-space: nowrap;
+      font-family: 'Lucida Console', 'Courier New', Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .items-table td { padding-top: 0.5mm; vertical-align: top; color: #000000; font-weight: 700; }
+    .item-title { font-weight: 800; font-size: ${paperWidthMm === 58 ? '7.8pt' : '8.7pt'}; padding-top: 1.4mm !important; color: #000000; }
+    .item-nums-row td { padding-bottom: 0.9mm; border-bottom: 0.8px dotted #000000; font-size: ${paperWidthMm === 58 ? '7.5pt' : '8.4pt'}; }
+    .amt-bold { font-weight: 800 !important; }
+    .subline { font-size: ${paperWidthMm === 58 ? '6.8pt' : '7.5pt'}; font-weight: 700; color: #000000; }
     .net-box {
-      border-top: 1.5px solid #000;
-      border-bottom: 1.5px solid #000;
-      padding: 1.4mm 0;
-      margin: 1.6mm 0;
-      font-size: ${paperWidthMm === 58 ? '10.5pt' : '11.8pt'};
-      font-weight: 700;
+      border: 2px solid #000000;
+      border-radius: 2px;
+      padding: 1.5mm 2mm;
+      margin: 1.8mm 0;
+      font-size: ${paperWidthMm === 58 ? '10.5pt' : '12pt'};
+      font-weight: 800;
+      color: #000000;
     }
     .total {
-      font-size: ${paperWidthMm === 58 ? '10pt' : '11pt'};
-      font-weight: 700;
+      font-size: ${paperWidthMm === 58 ? '9.5pt' : '10.5pt'};
+      font-weight: 800;
+      color: #000000;
     }
     .urdu-policy {
       font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', 'Segoe UI', Tahoma, Arial, sans-serif;
-      font-size: ${paperWidthMm === 58 ? '8.8pt' : '9.8pt'};
+      font-size: ${paperWidthMm === 58 ? '9pt' : '10pt'};
       font-weight: 700;
       direction: rtl;
       unicode-bidi: isolate;
       margin-bottom: 1mm;
+      color: #000000;
     }
     .social-block {
       margin-top: 1.2mm;
@@ -268,7 +293,8 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
       align-items: center;
       gap: 1mm;
       font-size: ${paperWidthMm === 58 ? '6.8pt' : '7.5pt'};
-      font-weight: 600;
+      font-weight: 700;
+      color: #000000;
     }
   </style>
 </head>
@@ -293,11 +319,11 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
   </div>
   <div class="double-line"></div>
 
-  <div class="row">
+  <div class="row meta-row">
     <span>Invoice: <strong>${escapeHtml(sale.invoiceNo)}</strong></span>
     <span>Date: ${escapeHtml(dateStr)}</span>
   </div>
-  <div class="row">
+  <div class="row meta-row">
     <span>Customer: ${escapeHtml(sale.customerName || 'Walk-in')}</span>
     <span>Time: ${escapeHtml(timeStr)}</span>
   </div>
@@ -318,21 +344,22 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
   </table>
 
   <div class="dashed-line"></div>
-  <div class="row"><span>Subtotal:</span><span>${escapeHtml(sale.subtotalDisplay)}</span></div>
+  <div class="row meta-row"><span>Total Items:</span><span class="amt">${sale.items.length}</span></div>
+  <div class="row"><span>Subtotal:</span><span class="amt">${escapeHtml(sale.subtotalDisplay)}</span></div>
   ${itemDiscRow}
   ${invDiscRow}
 
   <div class="row net-box">
     <span>NET PAYABLE:</span>
-    <span>${escapeHtml(sale.grandTotalDisplay)}</span>
+    <span class="amt">${escapeHtml(sale.grandTotalDisplay)}</span>
   </div>
   ${
     payment || BigInt(sale.creditAmountPaisa ?? 0) > 0n || BigInt(sale.advanceAppliedPaisa ?? 0) > 0n
       ? `
-  ${payment ? `<div class="row"><span>Cash Received:</span><span>${escapeHtml(payment.amountReceivedDisplay)}</span></div>` : ''}
-  ${payment ? `<div class="row"><span>Change Return:</span><span>${escapeHtml(payment.changeReturnedDisplay)}</span></div>` : ''}
-  ${BigInt(sale.advanceAppliedPaisa ?? 0) > 0n ? `<div class="row"><span>Advance Applied:</span><span>${escapeHtml(sale.advanceAppliedDisplay)}</span></div>` : ''}
-  ${BigInt(sale.initialRemainingDuePaisa ?? 0) > 0n ? `<div class="row total"><span>CREDIT / UDHAAR DUE:</span><span>${escapeHtml(sale.initialRemainingDueDisplay)}</span></div>` : ''}
+  ${payment ? `<div class="row"><span>Cash Received:</span><span class="amt">${escapeHtml(payment.amountReceivedDisplay)}</span></div>` : ''}
+  ${payment ? `<div class="row"><span>Change Return:</span><span class="amt">${escapeHtml(payment.changeReturnedDisplay)}</span></div>` : ''}
+  ${BigInt(sale.advanceAppliedPaisa ?? 0) > 0n ? `<div class="row"><span>Advance Applied:</span><span class="amt">${escapeHtml(sale.advanceAppliedDisplay)}</span></div>` : ''}
+  ${BigInt(sale.initialRemainingDuePaisa ?? 0) > 0n ? `<div class="row total"><span>CREDIT / UDHAAR DUE:</span><span class="amt">${escapeHtml(sale.initialRemainingDueDisplay)}</span></div>` : ''}
   `
       : ''
   }
@@ -477,11 +504,13 @@ function buildReturnReceiptHtml({ salesReturn, settings, paperWidthMm, isReprint
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: ${paperWidthMm}mm;
-      font-family: Arial, Helvetica, sans-serif;
+      font-family: Consolas, 'Lucida Console', 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace;
       font-size: ${paperWidthMm === 58 ? '8pt' : '9pt'};
-      color: #000;
-      background: #fff;
+      font-weight: 700;
+      color: #000000;
+      background: #ffffff;
       padding: 2.5mm;
+      -webkit-font-smoothing: none;
     }
     .center { text-align: center; }
     .reprint {
@@ -674,11 +703,13 @@ function buildCustomerPaymentReceiptHtml({ payment, settings, paperWidthMm, isRe
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: ${paperWidthMm}mm;
-      font-family: Arial, Helvetica, sans-serif;
+      font-family: Consolas, 'Lucida Console', 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace;
       font-size: ${paperWidthMm === 58 ? '8pt' : '9pt'};
-      color: #000;
-      background: #fff;
+      font-weight: 700;
+      color: #000000;
+      background: #ffffff;
       padding: 2.5mm;
+      -webkit-font-smoothing: none;
     }
     .center { text-align: center; }
     .reprint { border: 1px dashed #000; padding: 1mm; margin-bottom: 1.5mm; font-weight: 700; text-align: center; }
@@ -851,11 +882,13 @@ function buildSupplierPaymentReceiptHtml({ payment, settings, paperWidthMm, isRe
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: ${paperWidthMm}mm;
-      font-family: Arial, Helvetica, sans-serif;
+      font-family: Consolas, 'Lucida Console', 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace;
       font-size: ${paperWidthMm === 58 ? '8pt' : '9pt'};
-      color: #000;
-      background: #fff;
+      font-weight: 700;
+      color: #000000;
+      background: #ffffff;
       padding: 2.5mm;
+      -webkit-font-smoothing: none;
     }
     .center { text-align: center; }
     .reprint { border: 1px dashed #000; padding: 1mm; margin-bottom: 1.5mm; font-weight: 700; text-align: center; }

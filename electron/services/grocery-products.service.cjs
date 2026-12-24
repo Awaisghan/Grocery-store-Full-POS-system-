@@ -270,6 +270,7 @@ const barcodeInputItemSchema = z.union([
 ]);
 
 const createGroceryProductSchema = z.object({
+  itemCode: z.string().trim().max(32).nullable().optional(),
   name: z.string().trim().min(1, 'Product name is required.').max(120),
   brand: z.string().trim().max(80).nullable().optional(),
   categoryId: z.string().trim().min(1, 'Category is required.'),
@@ -356,7 +357,29 @@ async function createGroceryProduct(prisma, input, actor) {
       }
 
       const { size, color } = await ensureDefaultGroceryAttributes(tx);
-      const designCode = await allocateGroceryCode(tx);
+      const manualItemCode = parsed.itemCode?.trim() || null;
+      let designCode;
+      if (manualItemCode) {
+        if (!/^[A-Za-z0-9._-]+$/.test(manualItemCode)) {
+          throw new AppError(
+            'VALIDATION_ERROR',
+            'Item Number can only contain letters, numbers, dashes (-), underscores (_), or dots (.).',
+          );
+        }
+        const existingCode = await tx.productDesign.findUnique({
+          where: { designCode: manualItemCode },
+          select: { id: true, name: true },
+        });
+        if (existingCode) {
+          throw new AppError(
+            'DUPLICATE_ITEM_CODE',
+            `Item Number "${manualItemCode}" is already assigned to "${existingCode.name}".`,
+          );
+        }
+        designCode = manualItemCode;
+      } else {
+        designCode = await allocateGroceryCode(tx);
+      }
 
       const design = await tx.productDesign.create({
         data: {
@@ -480,6 +503,7 @@ async function createGroceryProduct(prisma, input, actor) {
 
 const updateGroceryProductSchema = z.object({
   id: z.string().trim().min(1),
+  itemCode: z.string().trim().max(32).nullable().optional(),
   name: z.string().trim().min(1, 'Product name is required.').max(120).optional(),
   brand: z.string().trim().max(80).nullable().optional(),
   categoryId: z.string().trim().min(1).optional(),
@@ -528,6 +552,28 @@ async function updateGroceryProduct(prisma, input, actor) {
       }
 
       const designData = {};
+      if (parsed.itemCode !== undefined) {
+        const nextCode = parsed.itemCode?.trim() || '';
+        if (nextCode && nextCode !== existing.design.designCode) {
+          if (!/^[A-Za-z0-9._-]+$/.test(nextCode)) {
+            throw new AppError(
+              'VALIDATION_ERROR',
+              'Item Number can only contain letters, numbers, dashes (-), underscores (_), or dots (.).',
+            );
+          }
+          const conflict = await tx.productDesign.findUnique({
+            where: { designCode: nextCode },
+            select: { id: true, name: true },
+          });
+          if (conflict && conflict.id !== existing.designId) {
+            throw new AppError(
+              'DUPLICATE_ITEM_CODE',
+              `Item Number "${nextCode}" is already assigned to "${conflict.name}".`,
+            );
+          }
+          designData.designCode = nextCode;
+        }
+      }
       if (parsed.name !== undefined) designData.name = parsed.name;
       if (parsed.brand !== undefined) designData.brand = parsed.brand?.trim() || null;
       if (parsed.categoryId !== undefined) {
