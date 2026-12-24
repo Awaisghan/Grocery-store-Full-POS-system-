@@ -80,16 +80,19 @@ describe('electron/db (initialization, migrations, triggers & backup)', () => {
     });
     await closeDatabase();
 
+    const npxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
     const env = { ...process.env, DATABASE_URL: `file:${dbFile}` };
-    const statusOut = execFileSync('npx', ['prisma', 'migrate', 'status'], {
+    const statusOut = execFileSync(npxBin, ['prisma', 'migrate', 'status'], {
       env,
       encoding: 'utf8',
+      shell: process.platform === 'win32',
     });
     expect(statusOut).toContain('Database schema is up to date');
 
-    const deployOut = execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+    const deployOut = execFileSync(npxBin, ['prisma', 'migrate', 'deploy'], {
       env,
       encoding: 'utf8',
+      shell: process.platform === 'win32',
     });
     expect(deployOut).toContain('No pending migrations to apply');
   });
@@ -132,12 +135,13 @@ describe('electron/db (initialization, migrations, triggers & backup)', () => {
       'utf8',
     );
 
+    const npxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
     let statusBefore: string;
     try {
       statusBefore = execFileSync(
-        'npx',
+        npxBin,
         ['prisma', 'migrate', 'status', '--config', tempConfig],
-        { encoding: 'utf8' },
+        { encoding: 'utf8', shell: process.platform === 'win32' },
       );
     } catch (err: unknown) {
       const e = err as { stdout?: string; stderr?: string };
@@ -146,16 +150,16 @@ describe('electron/db (initialization, migrations, triggers & backup)', () => {
     expect(statusBefore).toContain('20261207010000_add_temp_note');
 
     const deployOut = execFileSync(
-      'npx',
+      npxBin,
       ['prisma', 'migrate', 'deploy', '--config', tempConfig],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', shell: process.platform === 'win32' },
     );
     expect(deployOut).toContain('20261207010000_add_temp_note');
 
     const statusAfter = execFileSync(
-      'npx',
+      npxBin,
       ['prisma', 'migrate', 'status', '--config', tempConfig],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', shell: process.platform === 'win32' },
     );
     expect(statusAfter).toContain('Database schema is up to date');
 

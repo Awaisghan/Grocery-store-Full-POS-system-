@@ -897,8 +897,9 @@ describe('Phase 4B Stage 1 — Supplier Accounts & Payables schema, migration, b
   });
 
   it('maintains 100% Prisma schema/migration parity', () => {
+    const npxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
     const diffOut = execFileSync(
-      'npx',
+      npxBin,
       [
         'prisma',
         'migrate',
@@ -909,7 +910,7 @@ describe('Phase 4B Stage 1 — Supplier Accounts & Payables schema, migration, b
         'prisma/schema.prisma',
         '--script',
       ],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', shell: process.platform === 'win32' },
     );
     expect(diffOut).toContain('-- This is an empty migration.');
   });
