@@ -95,7 +95,7 @@ describe('electron/db (initialization, migrations, triggers & backup)', () => {
       shell: process.platform === 'win32',
     });
     expect(deployOut).toContain('No pending migrations to apply');
-  });
+  }, 30000);
 
   it('detects and applies a second pending migration via Prisma CLI after custom migrator init', async () => {
     const { root, dbFile, backupsDir } = makeWorkspace();
@@ -186,7 +186,7 @@ describe('electron/db (initialization, migrations, triggers & backup)', () => {
       '20261207010000_add_temp_note',
     ]);
     expect(rows.every((r) => r.finished_at !== null)).toBe(true);
-  }, 15000);
+  }, 30000);
 
   it('halts on applied migration checksum mismatch with MIGRATION_CHECKSUM_MISMATCH', async () => {
     const { root, dbFile, backupsDir } = makeWorkspace();

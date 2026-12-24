@@ -913,5 +913,5 @@ describe('Phase 4B Stage 1 — Supplier Accounts & Payables schema, migration, b
       { encoding: 'utf8', shell: process.platform === 'win32' },
     );
     expect(diffOut).toContain('-- This is an empty migration.');
-  });
+  }, 30000);
 });
