@@ -1,4 +1,4 @@
-name: Build POSHAK Windows Installer (.exe)
+name: Build S.A Grocery Store Windows Installer (.exe)
 
 on:
   workflow_dispatch:
@@ -30,12 +30,15 @@ jobs:
       - name: Run lint check
         run: npm run lint
 
+      - name: Run full automated test suite
+        run: npm run test:run
+
       - name: Build Windows NSIS installer (.exe)
         run: npm run dist:win -- --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: Verify Prisma client and native SQLite unpacked cleanly
+      - name: Verify Prisma, migrations, native SQLite, and security
         shell: pwsh
         run: |
           if (-not (Test-Path "release\win-unpacked\resources\app.asar.unpacked\node_modules\.prisma\client\default.js")) {
@@ -47,12 +50,20 @@ jobs:
             Write-Error "Missing better-sqlite3 native .node binary in unpacked resources!"
             exit 1
           }
-          Write-Host "Verified .prisma/client and better-sqlite3 ($($sqliteNodes.Count) .node files) are packaged cleanly."
+          if (-not (Test-Path "release\win-unpacked\resources\prisma\migrations")) {
+            Write-Error "Missing prisma/migrations in unpacked resources!"
+            exit 1
+          }
+          if (Test-Path "release\win-unpacked\resources\.license-private.pem") {
+            Write-Error "SECURITY ERROR: .license-private.pem must NEVER be bundled!"
+            exit 1
+          }
+          Write-Host "Verified .prisma/client, migrations, and better-sqlite3 ($($sqliteNodes.Count) .node files) are packaged cleanly."
 
-      - name: Upload POSHAK Windows Installer (.exe)
+      - name: Upload S.A Grocery Store Windows Installer (.exe)
         uses: actions/upload-artifact@v4
         with:
-          name: POSHAK-Windows-Installer
-          path: release/*.exe
+          name: SA-Grocery-Store-Windows-Installer
+          path: release/SA-Grocery-Store-Setup-*.exe
           if-no-files-found: error
           retention-days: 30
