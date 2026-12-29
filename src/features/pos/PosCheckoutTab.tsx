@@ -1665,6 +1665,8 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                     return totalDisc > 0n ? paisaToEditablePkr(totalDisc) : '';
                   };
 
+                  const isMultiQty = c.allowDecimalQty ? c.quantity > c.qtyScale : displayQtyNum > 1;
+
                   return (
                     <tr
                       key={c.variantId}
@@ -1745,12 +1747,23 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                           {c.designName}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'center' }}>
+                      <td style={{ textAlign: 'center', background: isMultiQty ? '#fef9c3' : undefined }}>
                         {c.allowDecimalQty ? (
                           <button
                             type="button"
                             className="btn"
-                            style={{ padding: '4px 8px', fontSize: 12 }}
+                            style={{
+                              padding: '4px 8px',
+                              fontSize: 12,
+                              ...(isMultiQty
+                                ? {
+                                    background: '#fde047',
+                                    border: '2px solid #ea580c',
+                                    color: '#7c2d12',
+                                    fontWeight: 900,
+                                  }
+                                : {}),
+                            }}
                             onClick={() => {
                               setWeightTarget({
                                 variantId: c.variantId,
@@ -1923,14 +1936,15 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                                 }}
                                 className="tabular-nums"
                                 style={{
-                                  width: 38,
+                                  width: 40,
                                   textAlign: 'center',
-                                  fontWeight: 700,
-                                  fontSize: 13,
+                                  fontWeight: isMultiQty ? 900 : 700,
+                                  fontSize: isMultiQty ? 14 : 13,
                                   padding: '3px 3px',
-                                  border: '1px solid var(--border-strong)',
+                                  border: isMultiQty ? '2px solid #ea580c' : '1px solid var(--border-strong)',
                                   borderRadius: 4,
-                                  background: '#ffffff',
+                                  background: isMultiQty ? '#fde047' : '#ffffff',
+                                  color: isMultiQty ? '#7c2d12' : '#0f172a',
                                   fontFamily: 'inherit',
                                 }}
                               />
