@@ -607,9 +607,9 @@ async function listInventory(prisma, input = {}) {
   if (parsed.search) {
     const like = `%${parsed.search}%`;
     whereParts.push(
-      `(pv."sku" LIKE ? OR pd."designCode" LIKE ? OR pd."name" LIKE ? OR EXISTS (SELECT 1 FROM "Barcode" bc WHERE bc."variantId" = pv."id" AND bc."code" LIKE ?))`,
+      `(pv."sku" LIKE ? OR pd."designCode" LIKE ? OR pd."name" LIKE ? OR pd."brand" LIKE ? OR EXISTS (SELECT 1 FROM "Barcode" bc WHERE bc."variantId" = pv."id" AND bc."isActive" = 1 AND (bc."code" LIKE ? OR bc."reason" LIKE ?)))`,
     );
-    params.push(like, like, like, like);
+    params.push(like, like, like, like, like, like);
   }
   if (parsed.cursor) {
     const cursorMs = new Date(parsed.cursor.createdAt).getTime();
@@ -631,6 +631,18 @@ async function listInventory(prisma, input = {}) {
   }
 
   const whereSql = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
+  const orderSql = parsed.search
+    ? 'ORDER BY CASE WHEN EXISTS (SELECT 1 FROM "Barcode" bc WHERE bc."variantId" = pv."id" AND bc."isActive" = 1 AND LOWER(bc."code") = LOWER(?)) THEN 0 WHEN LOWER(pd."designCode") = LOWER(?) THEN 1 WHEN EXISTS (SELECT 1 FROM "Barcode" bc WHERE bc."variantId" = pv."id" AND bc."isActive" = 1 AND LOWER(bc."code") LIKE LOWER(?)) THEN 2 WHEN LOWER(pd."designCode") LIKE LOWER(?) THEN 3 WHEN LOWER(pd."name") LIKE LOWER(?) THEN 4 ELSE 5 END, pv."createdAt" DESC, pv."id" DESC'
+    : 'ORDER BY pv."createdAt" DESC, pv."id" DESC';
+  if (parsed.search) {
+    params.push(
+      parsed.search,
+      parsed.search,
+      `${parsed.search}%`,
+      `${parsed.search}%`,
+      `${parsed.search}%`,
+    );
+  }
   params.push(limit + 1);
 
   const sql = `
@@ -652,6 +664,7 @@ async function listInventory(prisma, input = {}) {
       pd."designCode" AS "designCode",
       pd."name" AS "designName",
       pd."brand" AS "brand",
+      pd."description" AS "designDescription",
       so."name" AS "sizeName",
       so."code" AS "sizeCode",
       co."name" AS "colorName",
@@ -664,7 +677,8 @@ async function listInventory(prisma, input = {}) {
       END AS "knownCostValuePaisa",
       COALESCE(agg."unknownCostUnits", 0) AS "unknownCostUnits",
       COALESCE(agg."activeBatchCount", 0) AS "activeBatchCount",
-      agg."nearestExpiryAt" AS "nearestExpiryAt"
+      agg."nearestExpiryAt" AS "nearestExpiryAt",
+      (SELECT bc."reason" FROM "Barcode" bc WHERE bc."variantId" = pv."id" AND bc."isActive" = 1 AND UPPER(bc."reason") LIKE 'BOX:%' LIMIT 1) AS "boxBarcodeReason"
     FROM "ProductVariant" pv
     JOIN "ProductDesign" pd ON pd."id" = pv."designId"
     JOIN "SizeOption" so ON so."id" = pv."sizeId"
@@ -682,7 +696,7 @@ async function listInventory(prisma, input = {}) {
       GROUP BY "variantId"
     ) agg ON agg."variantId" = pv."id"
     ${whereSql}
-    ORDER BY pv."createdAt" DESC, pv."id" DESC
+    ${orderSql}
     LIMIT ?
   `;
 
@@ -716,6 +730,9 @@ async function listInventory(prisma, input = {}) {
     };
     const createdAtIso = toIsoSafe(r.createdAt) ?? new Date(0).toISOString();
     const nearestExpiryAt = toIsoSafe(r.nearestExpiryAt);
+    const boxPriceMatch = /^BOX:(\d+)$/i.exec(String(r.boxBarcodeReason || '').trim());
+    const packPriceMatch = /^PACK_PRICE:(\d+)$/i.exec(String(r.designDescription || '').trim());
+    const boxPricePaisa = boxPriceMatch?.[1] || packPriceMatch?.[1] || null;
 
     return {
       id: r.id,
@@ -735,6 +752,7 @@ async function listInventory(prisma, input = {}) {
       quickTapOrder: Number(r.quickTapOrder ?? 0),
       packSizeBase: r.packSizeBase !== null && r.packSizeBase !== undefined ? Number(r.packSizeBase) : null,
       packUnitLabel: r.packUnitLabel ?? null,
+      boxPricePaisa,
       isActive: Boolean(r.isActive),
       designId: r.designId,
       designCode: r.designCode,

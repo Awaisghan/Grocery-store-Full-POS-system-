@@ -4,7 +4,6 @@ import {
   ClipboardList,
   LayoutDashboard,
   Package,
-  RotateCcw,
   Settings,
   ShoppingCart,
   Users,
@@ -35,6 +34,7 @@ export interface NavItem {
   id: ModuleId;
   label: string;
   icon: LucideIcon;
+  color: string;
   phase: number;
   ready?: boolean;
 }
@@ -48,20 +48,19 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Rozana Ka Kaam',
     items: [
-      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, phase: 0, ready: true },
-      { id: 'pos', label: 'POS Counter (Bill)', icon: ShoppingCart, phase: 3, ready: true },
-      { id: 'products', label: 'Products & Stock', icon: Package, phase: 2, ready: true },
-      { id: 'purchases', label: 'Purchases & Suppliers', icon: ClipboardList, phase: 3, ready: true },
-      { id: 'customers', label: 'Customers (Udhaar)', icon: Users, phase: 4, ready: true },
-      { id: 'cash', label: 'Galla & Expenses', icon: Wallet, phase: 5, ready: true },
-      { id: 'returns', label: 'Returns & Exchanges', icon: RotateCcw, phase: 3, ready: true },
+      { id: 'pos', label: 'POS Counter (Bill)', icon: ShoppingCart, color: '#22c55e', phase: 3, ready: true },
+      { id: 'products', label: 'Products & Barcodes', icon: Package, color: '#38bdf8', phase: 2, ready: true },
+      { id: 'purchases', label: 'Purchases & Suppliers', icon: ClipboardList, color: '#a78bfa', phase: 3, ready: true },
+      { id: 'customers', label: 'Customers (Udhaar)', icon: Users, color: '#f59e0b', phase: 4, ready: true },
+      { id: 'cash', label: 'Galla & Kharche', icon: Wallet, color: '#14b8a6', phase: 5, ready: true },
     ],
   },
   {
     label: 'Hisaab & System',
     items: [
-      { id: 'reports-pl', label: 'Reports (P&L / Stock)', icon: BarChart3, phase: 5, ready: true },
-      { id: 'settings', label: 'Settings & Backups', icon: Settings, phase: 1, ready: true },
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, color: '#f97316', phase: 0, ready: true },
+      { id: 'reports-pl', label: 'Reports (P&L / Stock)', icon: BarChart3, color: '#6366f1', phase: 5, ready: true },
+      { id: 'settings', label: 'Settings & Backups', icon: Settings, color: '#94a3b8', phase: 1, ready: true },
     ],
   },
 ];
@@ -72,6 +71,7 @@ export function normalizeSidebarModule(id: ModuleId): ModuleId {
   if (id === 'inventory' || id === 'inventory-expiry' || id === 'barcodes') return 'products';
   if (id === 'suppliers') return 'purchases';
   if (id === 'expenses') return 'cash';
+  if (id === 'returns') return 'pos';
   if (id === 'reports-stock') return 'reports-pl';
   if (id === 'backups' || id === 'audit') return 'settings';
   return id;

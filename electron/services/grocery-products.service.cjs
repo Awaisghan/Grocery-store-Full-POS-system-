@@ -6,9 +6,10 @@ const {
   getUnitMeta,
   parseQtyInputToBase,
   formatQtyNumber,
+  formatQtyDisplay,
 } = require('../utils/quantity.cjs');
 const { recordAudit } = require('./audit.service.cjs');
-const { createBatchWithMovement } = require('./inventory.service.cjs');
+const { createBatchWithMovement, consumeStockFifo } = require('./inventory.service.cjs');
 const { allocateUniqueSku, isTransientBusyError } = require('./sku.service.cjs');
 const {
   INTERNAL_BARCODE_REGEX,
@@ -122,6 +123,37 @@ function serializeGroceryProduct(row) {
       return a.assignedAt.getTime() - b.assignedAt.getTime();
     });
 
+  const qtyScale = row.allowDecimalQty ? 1000 : 1;
+  let availableQty = 0;
+  let knownQty = 0;
+  let knownCostSum = 0n;
+  let lastKnownCostPaisa = null;
+  for (const b of row.stockBatches ?? []) {
+    if (
+      lastKnownCostPaisa === null &&
+      b.costStatus === 'KNOWN' &&
+      b.costPerUnitPaisa !== null &&
+      b.costPerUnitPaisa !== undefined
+    ) {
+      lastKnownCostPaisa = BigInt(b.costPerUnitPaisa);
+    }
+    if (b.remainingQty <= 0) continue;
+    availableQty += b.remainingQty;
+    if (b.costStatus === 'KNOWN' && b.costPerUnitPaisa !== null && b.costPerUnitPaisa !== undefined) {
+      knownQty += b.remainingQty;
+      knownCostSum += BigInt(b.remainingQty) * BigInt(b.costPerUnitPaisa);
+    }
+  }
+  const unitCostPaisa =
+    knownQty > 0
+      ? (knownCostSum + BigInt(knownQty) / 2n) / BigInt(knownQty)
+      : lastKnownCostPaisa;
+  const unitMarginPaisa =
+    unitCostPaisa !== null ? BigInt(row.sellingPricePaisa) - unitCostPaisa : null;
+
+  const packPriceMatch = /^PACK_PRICE:(\d+)$/i.exec(String(row.design?.description || '').trim());
+  const packPricePaisa = packPriceMatch?.[1] ? packPriceMatch[1] : null;
+
   return {
     id: row.id,
     designId: row.designId,
@@ -135,9 +167,15 @@ function serializeGroceryProduct(row) {
     unitType: unitMeta.unitType,
     unitLabel: unitMeta.label,
     allowDecimalQty: Boolean(row.allowDecimalQty),
-    qtyScale: row.allowDecimalQty ? 1000 : 1,
+    qtyScale,
     sellingPricePaisa: row.sellingPricePaisa.toString(),
     sellingPricePkr: formatPaisaToPkr(row.sellingPricePaisa),
+    availableQty,
+    availableQtyDisplay: formatQtyDisplay(availableQty, qtyScale, unitMeta.unitType),
+    unitCostPaisa: unitCostPaisa !== null ? unitCostPaisa.toString() : null,
+    unitCostDisplay: unitCostPaisa !== null ? formatPaisaToPkr(unitCostPaisa) : '—',
+    unitMarginPaisa: unitMarginPaisa !== null ? unitMarginPaisa.toString() : null,
+    unitMarginDisplay: unitMarginPaisa !== null ? formatPaisaToPkr(unitMarginPaisa) : '—',
     lowStockThreshold: row.lowStockThreshold ?? null,
     packSizeBase: row.packSizeBase ?? null,
     packSizeDisplay:
@@ -145,6 +183,7 @@ function serializeGroceryProduct(row) {
         ? formatQtyNumber(row.packSizeBase, row.allowDecimalQty ? 1000 : 1)
         : null,
     packUnitLabel: row.packUnitLabel ?? null,
+    packPricePaisa,
     isQuickTap: Boolean(row.isQuickTap),
     quickTapOrder: row.quickTapOrder ?? 0,
     isActive: Boolean(row.isActive && row.design.isActive),
@@ -171,6 +210,10 @@ const PRODUCT_INCLUDE = {
   barcodes: {
     where: { isActive: true },
     orderBy: [{ isPrimary: 'desc' }, { assignedAt: 'asc' }],
+  },
+  stockBatches: {
+    orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+    select: { remainingQty: true, costStatus: true, costPerUnitPaisa: true },
   },
 };
 
@@ -279,6 +322,7 @@ const createGroceryProductSchema = z.object({
   lowStockThreshold: z.number().int().min(0).max(10000).nullable().optional(),
   packSizeInput: z.string().trim().max(20).nullable().optional(),
   packUnitLabel: z.string().trim().max(30).nullable().optional(),
+  packPricePkr: z.string().trim().max(40).nullable().optional(),
   isQuickTap: z.boolean().optional().default(false),
   quickTapOrder: z.number().int().min(0).max(9999).optional().default(0),
   barcodes: z.array(barcodeInputItemSchema).max(100).optional().default([]),
@@ -303,7 +347,11 @@ async function createGroceryProduct(prisma, input, actor) {
   let initialExpiry = null;
 
   if (parsed.initialStockInput && parsed.initialStockInput.trim() !== '') {
-    initialStockBase = parseQtyInputToBase(parsed.initialStockInput, unitMeta.qtyScale);
+    const trimmedStock = parsed.initialStockInput.trim();
+    initialStockBase =
+      trimmedStock === '0' || trimmedStock === '0.0' || trimmedStock === '0.00'
+        ? 0
+        : parseQtyInputToBase(trimmedStock, unitMeta.qtyScale);
     if (parsed.initialCostPkr && parsed.initialCostPkr.trim() !== '') {
       initialCostPaisa = parsePkrToPaisa(parsed.initialCostPkr, { allowNegative: false });
       initialCostStatus = 'KNOWN';
@@ -322,6 +370,11 @@ async function createGroceryProduct(prisma, input, actor) {
     packSizeBase = parseQtyInputToBase(parsed.packSizeInput, unitMeta.qtyScale);
   }
   const packUnitLabel = parsed.packUnitLabel?.trim() || (packSizeBase ? 'Carton' : null);
+  let packPriceDesc = null;
+  if (parsed.packPricePkr && parsed.packPricePkr.trim() !== '') {
+    const pp = parsePkrToPaisa(parsed.packPricePkr, { allowNegative: false });
+    if (pp > 0n) packPriceDesc = `PACK_PRICE:${pp.toString()}`;
+  }
   const normalizedBarcodes = normalizeScannedBarcodes(parsed.barcodes);
 
   const created = await runWithBusyRetry(() =>
@@ -387,6 +440,7 @@ async function createGroceryProduct(prisma, input, actor) {
           name: parsed.name,
           brand: parsed.brand?.trim() || null,
           categoryId: category.id,
+          description: packPriceDesc,
           isActive: true,
         },
       });
@@ -512,9 +566,12 @@ const updateGroceryProductSchema = z.object({
   lowStockThreshold: z.number().int().min(0).max(10000).nullable().optional(),
   packSizeInput: z.string().trim().max(20).nullable().optional(),
   packUnitLabel: z.string().trim().max(30).nullable().optional(),
+  packPricePkr: z.string().trim().max(40).nullable().optional(),
   isQuickTap: z.boolean().optional(),
   quickTapOrder: z.number().int().min(0).max(9999).optional(),
   isActive: z.boolean().optional(),
+  stockInput: z.string().trim().max(20).nullable().optional(),
+  costPkr: z.string().trim().max(40).nullable().optional(),
   addBarcodes: z.array(barcodeInputItemSchema).max(100).optional().default([]),
   deactivateBarcodeIds: z.array(z.string().trim().min(1)).max(100).optional().default([]),
 });
@@ -583,6 +640,14 @@ async function updateGroceryProduct(prisma, input, actor) {
         designData.categoryId = cat.id;
       }
       if (parsed.isActive !== undefined) designData.isActive = parsed.isActive;
+      if (parsed.packPricePkr !== undefined) {
+        if (parsed.packPricePkr && parsed.packPricePkr.trim() !== '') {
+          const pp = parsePkrToPaisa(parsed.packPricePkr, { allowNegative: false });
+          designData.description = pp > 0n ? `PACK_PRICE:${pp.toString()}` : null;
+        } else {
+          designData.description = null;
+        }
+      }
 
       if (Object.keys(designData).length > 0) {
         await tx.productDesign.update({
@@ -630,6 +695,70 @@ async function updateGroceryProduct(prisma, input, actor) {
           where: { id: existing.id },
           data: variantData,
         });
+      }
+
+      // Optional inline Cost & Stock updates from Edit Product modal
+      const parsedNewCostPaisa =
+        parsed.costPkr !== undefined && parsed.costPkr !== null && parsed.costPkr.trim() !== ''
+          ? parsePkrToPaisa(parsed.costPkr, { allowNegative: false })
+          : null;
+
+      if (parsedNewCostPaisa !== null) {
+        await tx.stockBatch.updateMany({
+          where: { variantId: existing.id, remainingQty: { gt: 0 } },
+          data: {
+            costStatus: 'KNOWN',
+            costPerUnitPaisa: parsedNewCostPaisa,
+          },
+        });
+      }
+
+      if (parsed.stockInput !== undefined && parsed.stockInput !== null && parsed.stockInput.trim() !== '') {
+        const trimmedStock = parsed.stockInput.trim();
+        const targetStockBase =
+          trimmedStock === '0' || trimmedStock === '0.0' || trimmedStock === '0.00'
+            ? 0
+            : parseQtyInputToBase(trimmedStock, targetUnitMeta.qtyScale);
+        const currentBatches = await tx.stockBatch.findMany({
+          where: { variantId: existing.id, remainingQty: { gt: 0 } },
+          select: { remainingQty: true, costStatus: true, costPerUnitPaisa: true },
+        });
+        const currentAvail = currentBatches.reduce((sum, b) => sum + b.remainingQty, 0);
+        const delta = targetStockBase - currentAvail;
+        const editActor = {
+          actorId: actor?.actorId ?? 'owner',
+          actorName: actor?.actorName ?? 'Shop Owner',
+        };
+        if (delta > 0) {
+          const fallbackCost =
+            parsedNewCostPaisa ??
+            currentBatches.find((b) => b.costStatus === 'KNOWN' && b.costPerUnitPaisa !== null)
+              ?.costPerUnitPaisa ??
+            null;
+          await createBatchWithMovement(tx, {
+            variantId: existing.id,
+            sourceType: 'ADJUSTMENT_IN',
+            movementType: 'STOCK_ADJUSTMENT_IN',
+            quantity: delta,
+            costStatus: fallbackCost !== null ? 'KNOWN' : 'UNKNOWN',
+            costPerUnitPaisa: fallbackCost,
+            reason: 'Stock updated from Edit Product',
+            sourceRef: 'PRODUCT_EDIT',
+            referenceType: 'PRODUCT_EDIT',
+            referenceId: existing.id,
+            actor: editActor,
+          });
+        } else if (delta < 0) {
+          await consumeStockFifo(tx, {
+            variantId: existing.id,
+            quantity: Math.abs(delta),
+            movementType: 'STOCK_ADJUSTMENT_OUT',
+            reason: 'Stock reduced from Edit Product',
+            referenceType: 'PRODUCT_EDIT',
+            referenceId: existing.id,
+            actor: editActor,
+          });
+        }
       }
 
       if (parsed.deactivateBarcodeIds.length > 0) {

@@ -603,40 +603,18 @@ export function PurchaseDraftModal({
                   </div>
                 )}
 
-                {/* Expiry Date, Batch No., and live Carton/Bori Conversion Preview */}
+                {/* Live Carton/Bori Conversion Preview */}
                 <div
                   style={{
                     display: 'flex',
                     flexWrap: 'wrap',
                     gap: 10,
                     alignItems: 'center',
-                    justifyContent: 'space-between',
+                    justifyContent: 'flex-end',
                     paddingTop: 4,
                     borderTop: '1px dashed var(--border-color)',
                   }}
                 >
-                  <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                      <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Expiry Date:</span>
-                      <input
-                        type="date"
-                        className="input"
-                        style={{ padding: '4px 8px', fontSize: 12 }}
-                        value={line.expiryDate}
-                        onChange={(e) => updateLine(line.key, { expiryDate: e.target.value })}
-                      />
-                    </label>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                      <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Batch #:</span>
-                      <input
-                        className="input"
-                        style={{ padding: '4px 8px', fontSize: 12, width: 115 }}
-                        placeholder="Optional"
-                        value={line.batchNo}
-                        onChange={(e) => updateLine(line.key, { batchNo: e.target.value })}
-                      />
-                    </label>
-                  </div>
 
                   {preview.qtyBase > 0 && (
                     <Badge variant="success">

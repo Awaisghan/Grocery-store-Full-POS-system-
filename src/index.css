@@ -357,8 +357,11 @@ body,
 
 .main-content {
   flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
-  padding: 22px 24px;
+  padding: 14px 18px;
 }
 
 /* Cards & Badges */
@@ -1148,47 +1151,56 @@ select.input {
   }
 }
 
-/* Slim Professional POS Cashier Layout (Zero outer scroll: Wide Bill Left + Payment Dock Right) */
+/* Classic Desktop Cash-Register POS Layout (Full-Page Grid + Dark Teal Footer, Zero Outer Scroll) */
 .pos-counter-viewport {
-  height: calc(100vh - 136px);
-  min-height: 520px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.pos-main-split {
   flex: 1 1 0;
   min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 315px;
-  gap: 12px;
-}
-
-.pos-panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  padding: 10px 12px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-}
-
-.pos-bill-panel {
-  min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 10px 12px;
-}
-
-.pos-pay-panel {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-  overflow-y: auto;
-  padding: 12px 14px;
+  gap: 0;
+  border: 1.5px solid #94a3b8;
   background: #ffffff;
+  overflow: hidden;
+}
+
+.pos-reg-top {
+  flex-shrink: 0;
+  background: #eef3eb;
+  border-bottom: 1.5px solid #94a3b8;
+  padding: 8px 12px;
+}
+
+.pos-reg-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #334155;
+  margin-bottom: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.pos-reg-statbox {
+  min-width: 72px;
+}
+
+.pos-reg-statval {
+  background: #ffffff;
+  border: 1px solid #94a3b8;
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.pos-bill-full {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .pos-bill-scroll {
@@ -1196,9 +1208,169 @@ select.input {
   min-height: 0;
   overflow-x: auto;
   overflow-y: auto;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
   background: #ffffff;
+}
+
+.pos-bill-blank-row td {
+  height: 29px;
+  background: #ffffff !important;
+  color: transparent !important;
+}
+
+.pos-reg-midbar {
+  flex-shrink: 0;
+  background: #e8edf0;
+  border-top: 1.5px solid #94a3b8;
+  padding: 5px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pos-reg-footer {
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #106466 0%, #0b4a4c 100%);
+  border-top: 2px solid #08383a;
+  color: #ffffff;
+  padding: 10px 14px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pos-reg-footer-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.pos-reg-tiles {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.pos-reg-tile {
+  width: 78px;
+  height: 68px;
+  background: #f8fafc;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 5px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.22);
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: transform 0.1s ease, background-color 0.12s ease;
+}
+
+.pos-reg-tile:hover:not(:disabled) {
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
+.pos-reg-tile:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.pos-reg-tile-primary {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #14532d;
+}
+
+.pos-reg-tile-primary:hover:not(:disabled) {
+  background: #bbf7d0;
+}
+
+.pos-reg-totals {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 310px;
+}
+
+.pos-reg-total-row {
+  display: grid;
+  grid-template-columns: 125px 185px;
+  align-items: center;
+  gap: 10px;
+}
+
+.pos-reg-total-label {
+  text-align: right;
+  font-size: 15px;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: 0.01em;
+}
+
+.pos-reg-readout {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid #08383a;
+  border-radius: 3px;
+  padding: 4px 10px;
+  text-align: right;
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.pos-reg-readout-total {
+  background: #fefce8;
+  color: #14532d;
+  font-size: 22px;
+}
+
+.pos-reg-cash-input {
+  width: 100%;
+  background: #ffffff;
+  color: #0f172a;
+  border: 2px solid #fbbf24;
+  border-radius: 3px;
+  padding: 4px 10px;
+  text-align: right;
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.15;
+  font-family: inherit;
+  outline: none;
+}
+
+.pos-reg-cash-input:focus {
+  border-color: #fde047;
+  box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.35);
+}
+
+.pos-reg-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pos-reg-keys span {
+  flex: 1 1 110px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172a;
+  border-radius: 2px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .pos-bill-table {
@@ -1215,17 +1387,22 @@ select.input {
   background: #14532d;
   color: #ffffff;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: 0.03em;
   text-transform: uppercase;
   padding: 7px 7px;
   text-align: left;
   white-space: nowrap;
+  border-right: 1px solid rgba(255, 255, 255, 0.25);
   border-bottom: 2px solid #0f3f22;
 }
 
+.pos-bill-table thead th:last-child {
+  border-right: none;
+}
+
 .pos-bill-table tbody tr {
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid #cbd5e1;
   transition: background-color 0.1s ease;
 }
 
@@ -1238,11 +1415,156 @@ select.input {
 }
 
 .pos-bill-table tbody tr.pos-bill-row-active {
-  background: #ecfdf5;
-  box-shadow: inset 3px 0 0 #15803d;
+  background: #dcfce7;
+  outline: 1.5px solid #15803d;
+  outline-offset: -1px;
 }
 
 .pos-bill-table tbody td {
-  padding: 4px 7px;
+  padding: 4px 6px;
+  border-right: 1px solid #cbd5e1;
+  border-bottom: 1px solid #cbd5e1;
   vertical-align: middle;
+}
+
+.pos-bill-table tbody td:last-child {
+  border-right: none;
+}
+
+.pos-bill-table tbody td:first-child {
+  background: #e2e8f0;
+  color: #334155;
+  font-weight: 700;
+}
+
+.pos-bill-table tbody tr.pos-bill-row-active td:first-child {
+  background: #15803d;
+  color: #ffffff;
+}
+
+/* Excel-style Spreadsheet Grid for Products List (Full-page flow, no inner scroll box) */
+.excel-grid-wrap {
+  overflow-x: auto;
+  border-top: 1.5px solid #94a3b8;
+  border-bottom: 1.5px solid #94a3b8;
+  background: #ffffff;
+}
+
+.excel-grid-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+
+.excel-grid-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 7px 9px;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-right: 1px solid #94a3b8;
+  border-bottom: 2px solid #64748b;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.excel-grid-table thead th:last-child {
+  border-right: none;
+}
+
+.excel-grid-table tbody td {
+  padding: 5px 9px;
+  border-right: 1px solid #cbd5e1;
+  border-bottom: 1px solid #cbd5e1;
+  vertical-align: middle;
+}
+
+.excel-grid-table tbody td:last-child {
+  border-right: none;
+}
+
+.excel-grid-table tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+
+.excel-grid-table tbody tr:hover {
+  background: #f1f5f9;
+}
+
+.excel-grid-table tbody tr.excel-row-selected {
+  background: #dcfce7 !important;
+  outline: 1.5px solid #15803d;
+  outline-offset: -1px;
+}
+
+.excel-row-gutter {
+  background: #e2e8f0;
+  color: #334155;
+  font-weight: 700;
+  text-align: center;
+  width: 42px;
+  user-select: none;
+}
+
+.excel-grid-table tbody tr.excel-row-selected .excel-row-gutter {
+  background: #15803d;
+  color: #ffffff;
+}
+
+/* Responsive Adjustments Across All Laptop / Desktop Monitor Sizes (1024px – 1920px+) */
+@media (max-width: 1280px) {
+  .main-content {
+    padding: 10px 14px;
+  }
+  .pos-reg-tile {
+    width: 68px;
+    height: 58px;
+    font-size: 10.5px;
+  }
+  .pos-reg-total-row {
+    grid-template-columns: 112px 160px;
+  }
+}
+
+@media (max-height: 780px) {
+  .pos-reg-top {
+    padding: 6px 10px;
+  }
+  .pos-reg-footer {
+    padding: 7px 12px 5px;
+    gap: 5px;
+  }
+  .pos-reg-tile {
+    height: 56px;
+  }
+  .pos-reg-readout,
+  .pos-reg-cash-input {
+    font-size: 18px;
+    padding: 3px 8px;
+  }
+  .pos-reg-readout-total {
+    font-size: 20px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .dash-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pos-reg-totals {
+    min-width: 240px;
+  }
+}
+
+@media (max-width: 760px) {
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .dash-quick-grid {
+    grid-template-columns: 1fr;
+  }
 }

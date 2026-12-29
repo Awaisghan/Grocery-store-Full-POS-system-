@@ -111,8 +111,12 @@ export interface GroceryProductItem {
   qtyScale: 1 | 1000;
   sellingPricePaisa: string;
   sellingPricePkr: string;
+  availableQty?: number;
+  availableQtyDisplay?: string;
   unitCostPaisa?: string | null;
   unitCostDisplay?: string;
+  unitMarginPaisa?: string | null;
+  unitMarginDisplay?: string;
   lowStockThreshold: number | null;
   packSizeBase: number | null;
   packSizeDisplay: string | null;
@@ -2674,6 +2678,7 @@ export interface PoshakBridge {
       lowStockThreshold?: number | null;
       packSizeInput?: string | null;
       packUnitLabel?: string | null;
+      packPricePkr?: string | null;
       isQuickTap?: boolean;
       quickTapOrder?: number;
       barcodes?: Array<string | { code: string; label?: string | null }>;
@@ -2694,9 +2699,12 @@ export interface PoshakBridge {
       lowStockThreshold?: number | null;
       packSizeInput?: string | null;
       packUnitLabel?: string | null;
+      packPricePkr?: string | null;
       isQuickTap?: boolean;
       quickTapOrder?: number;
       isActive?: boolean;
+      stockInput?: string | null;
+      costPkr?: string | null;
       addBarcodes?: Array<string | { code: string; label?: string | null }>;
       deactivateBarcodeIds?: string[];
     }) => Promise<IpcResult<GroceryProductItem>>;

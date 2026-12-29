@@ -1,21 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Barcode, Edit3, PackagePlus, Plus, ScanBarcode, Search, Trash2, Zap } from 'lucide-react';
-import { Badge } from '../../components/ui/Badge';
-import { Card } from '../../components/ui/Card';
+import { Barcode, Edit3, Plus, Search, Trash2 } from 'lucide-react';
 import { CurrencyInput } from '../../components/ui/CurrencyInput';
 import { Modal } from '../../components/ui/Modal';
-import { StockInModal } from '../inventory/StockInModal';
+import { formatPaisaPlain, tryParsePkrToPaisa } from '../../utils/currencyInput';
+import { formatQtyNumber } from '../../utils/quantityInput';
 import type {
   AuditCursor,
   GroceryProductItem,
   GroceryUnitType,
-  InventoryItem,
   ProductCategoryItem,
 } from '../../types/ipc';
-
-interface GroceryProductsTabProps {
-  onOpenBulkBarcodes?: (productId: string) => void;
-}
 
 interface PendingBarcode {
   code: string;
@@ -36,7 +30,7 @@ function paisaToEditablePkr(paisaStr: string): string {
   return frac === 0n ? whole.toString() : `${whole.toString()}.${frac.toString().padStart(2, '0')}`;
 }
 
-export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabProps = {}) {
+export function GroceryProductsTab() {
   const [products, setProducts] = useState<GroceryProductItem[]>([]);
   const [categories, setCategories] = useState<ProductCategoryItem[]>([]);
   const [nextCursor, setNextCursor] = useState<AuditCursor | null>(null);
@@ -55,32 +49,42 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
   const [editing, setEditing] = useState<GroceryProductItem | null>(null);
   const [itemCode, setItemCode] = useState('');
   const [name, setName] = useState('');
-  const [brand, setBrand] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [unitType, setUnitType] = useState<GroceryUnitType>('PCS');
   const [sellingPricePkr, setSellingPricePkr] = useState('');
   const [lowStockThreshold, setLowStockThreshold] = useState('');
   const [packSizeInput, setPackSizeInput] = useState('');
-  const [packUnitLabel, setPackUnitLabel] = useState('Carton');
-  const [isQuickTap, setIsQuickTap] = useState(false);
+  const [packUnitLabel, setPackUnitLabel] = useState('Box');
   const [isActive, setIsActive] = useState(true);
-  const [generateInternal, setGenerateInternal] = useState(false);
   const [initialStockInput, setInitialStockInput] = useState('');
   const [initialCostPkr, setInitialCostPkr] = useState('');
-  const [initialExpiryDate, setInitialExpiryDate] = useState('');
-  const [stockInTarget, setStockInTarget] = useState<InventoryItem | null>(null);
   const [barcodeViewTarget, setBarcodeViewTarget] = useState<GroceryProductItem | null>(null);
   const [barcodeViewFilter, setBarcodeViewFilter] = useState('');
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [popupScanCode, setPopupScanCode] = useState('');
+  const [popupScanLabel, setPopupScanLabel] = useState('');
+  const [popupBusy, setPopupBusy] = useState(false);
+  const [popupError, setPopupError] = useState<string | null>(null);
+  const popupScanInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedRowIdx, setSelectedRowIdx] = useState(0);
+  const [selectedColIdx, setSelectedColIdx] = useState(0); // 0: Name, 1: Cost, 2: Retail, 3: Stock, 4: Barcodes, 5: Edit
+  const [editingCell, setEditingCell] = useState<{
+    productId: string;
+    colIdx: number;
+    value: string;
+  } | null>(null);
+  const [inlineSaving, setInlineSaving] = useState(false);
+  const rowRefs = useRef<Array<HTMLTableRowElement | null>>([]);
 
-  // Multi-barcode scan list state
+  // Multi-barcode scan list state (Piece barcode vs Box barcode + optional Box Price)
   const [scanInput, setScanInput] = useState('');
-  const [scanLabelInput, setScanLabelInput] = useState('');
+  const [boxScanInput, setBoxScanInput] = useState('');
+  const [boxPricePkr, setBoxPricePkr] = useState('');
   const [pendingBarcodes, setPendingBarcodes] = useState<PendingBarcode[]>([]);
   const [deactivateIds, setDeactivateIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const scanInputRef = useRef<HTMLInputElement | null>(null);
+  const boxScanInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadProducts = useCallback(
     async (cursor: AuditCursor | null = null, append = false) => {
@@ -107,6 +111,9 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
         }
         setProducts((prev) => (append ? [...prev, ...res.data.items] : res.data.items));
         setNextCursor(res.data.nextCursor);
+        if (!append) {
+          setSelectedRowIdx(0);
+        }
       } finally {
         setLoading(false);
         setLoadingMore(false);
@@ -127,43 +134,32 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
     };
   }, []);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadProducts(null, false);
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [loadProducts]);
-
-  const openCreateModal = () => {
+  const openCreateModal = useCallback(() => {
     setEditing(null);
     setItemCode('');
     setName('');
-    setBrand('');
     setCategoryId(categories[0]?.id ?? '');
     setUnitType('PCS');
     setSellingPricePkr('');
     setLowStockThreshold('');
     setPackSizeInput('');
-    setPackUnitLabel('Carton');
-    setIsQuickTap(false);
+    setPackUnitLabel('Box');
     setIsActive(true);
-    setGenerateInternal(false);
-    setInitialStockInput('');
+    setInitialStockInput('1');
     setInitialCostPkr('');
-    setInitialExpiryDate('');
     setScanInput('');
-    setScanLabelInput('');
+    setBoxScanInput('');
+    setBoxPricePkr('');
     setPendingBarcodes([]);
     setDeactivateIds([]);
     setModalError(null);
     setModalOpen(true);
-  };
+  }, [categories]);
 
-  const openEditModal = (item: GroceryProductItem) => {
+  const openEditModal = useCallback((item: GroceryProductItem) => {
     setEditing(item);
     setItemCode(item.code ?? '');
     setName(item.name);
-    setBrand(item.brand ?? '');
     setCategoryId(item.categoryId);
     setUnitType(item.unitType);
     setSellingPricePkr(paisaToEditablePkr(item.sellingPricePaisa));
@@ -173,46 +169,260 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
         : '',
     );
     setPackSizeInput(item.packSizeDisplay ?? '');
-    setPackUnitLabel(item.packUnitLabel ?? (item.unitType === 'KG' ? 'Bori' : 'Carton'));
-    setIsQuickTap(item.isQuickTap);
+    setPackUnitLabel(item.packUnitLabel ?? (item.unitType === 'KG' ? 'Bori' : 'Box'));
     setIsActive(item.isActive);
-    setGenerateInternal(false);
+    setInitialCostPkr(item.unitCostPaisa ? paisaToEditablePkr(item.unitCostPaisa) : '');
+    setInitialStockInput(
+      item.availableQty !== undefined
+        ? item.allowDecimalQty
+          ? formatQtyNumber(item.availableQty, item.qtyScale)
+          : String(item.availableQty)
+        : '',
+    );
     setScanInput('');
-    setScanLabelInput('');
+    setBoxScanInput('');
+    const existingPackPaisa = (item as GroceryProductItem & { packPricePaisa?: string | null }).packPricePaisa;
+    const existingBoxBc = item.barcodes.find((b) => /^BOX(?::(\d+))?$/i.test(b.label ?? ''));
+    const existingBoxMatch = existingBoxBc ? /^BOX:(\d+)$/i.exec(existingBoxBc.label ?? '') : null;
+    const resolvedPackPaisa = existingPackPaisa || existingBoxMatch?.[1] || null;
+    setBoxPricePkr(resolvedPackPaisa ? paisaToEditablePkr(resolvedPackPaisa) : '');
     setPendingBarcodes([]);
     setDeactivateIds([]);
     setModalError(null);
     setModalOpen(true);
+  }, []);
+
+  const startInlineEditCell = useCallback((p: GroceryProductItem, colIdx: number) => {
+    if (colIdx === 4) {
+      setBarcodeViewTarget(p);
+      setBarcodeViewFilter('');
+      setPopupScanCode('');
+      setPopupScanLabel('');
+      setPopupError(null);
+      return;
+    }
+    if (colIdx === 5) {
+      openEditModal(p);
+      return;
+    }
+    let initialVal = '';
+    if (colIdx === 0) initialVal = p.name;
+    else if (colIdx === 1) initialVal = p.unitCostPaisa ? paisaToEditablePkr(p.unitCostPaisa) : '';
+    else if (colIdx === 2) initialVal = paisaToEditablePkr(p.sellingPricePaisa);
+    else if (colIdx === 3) {
+      initialVal =
+        p.availableQty !== undefined
+          ? p.allowDecimalQty
+            ? formatQtyNumber(p.availableQty, p.qtyScale)
+            : String(p.availableQty)
+          : '0';
+    }
+    setEditingCell({ productId: p.id, colIdx, value: initialVal });
+  }, [openEditModal]);
+
+  const commitInlineEdit = useCallback(async () => {
+    if (!editingCell || !window.poshak?.groceryProducts || inlineSaving) return;
+    const { productId, colIdx, value } = editingCell;
+    const trimmed = value.trim();
+    setEditingCell(null);
+
+    const payload: Parameters<typeof window.poshak.groceryProducts.update>[0] = { id: productId };
+    if (colIdx === 0) {
+      if (!trimmed) return;
+      payload.name = trimmed;
+    } else if (colIdx === 1) {
+      if (!trimmed) return;
+      payload.costPkr = trimmed;
+    } else if (colIdx === 2) {
+      if (!trimmed) return;
+      payload.sellingPricePkr = trimmed;
+    } else if (colIdx === 3) {
+      if (trimmed === '') return;
+      payload.stockInput = trimmed;
+    } else {
+      return;
+    }
+
+    setInlineSaving(true);
+    setError(null);
+    try {
+      const res = await window.poshak.groceryProducts.update(payload);
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
+      setProducts((prev) => prev.map((p) => (p.id === res.data.id ? res.data : p)));
+    } finally {
+      setInlineSaving(false);
+    }
+  }, [editingCell, inlineSaving]);
+
+  // Excel-style keyboard navigation: F2 Add Product, ↑↓←→ move cells, Enter edits / opens Barcodes popup
+  useEffect(() => {
+    if (modalOpen || barcodeViewTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        openCreateModal();
+        return;
+      }
+      if (editingCell || products.length === 0) return;
+
+      const targetTag = (e.target as HTMLElement | null)?.tagName;
+      const isTypingInInput = targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT';
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (isTypingInInput) (e.target as HTMLElement).blur();
+        setSelectedRowIdx((prev) => {
+          const next = Math.min(products.length - 1, prev + 1);
+          rowRefs.current[next]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          if (next >= products.length - 3 && nextCursor && !loadingMore) {
+            void loadProducts(nextCursor, true);
+          }
+          return next;
+        });
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (isTypingInInput) (e.target as HTMLElement).blur();
+        setSelectedRowIdx((prev) => {
+          const next = Math.max(0, prev - 1);
+          rowRefs.current[next]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          return next;
+        });
+      } else if (e.key === 'ArrowRight' && !isTypingInInput) {
+        e.preventDefault();
+        setSelectedColIdx((prev) => Math.min(5, prev + 1));
+      } else if (e.key === 'ArrowLeft' && !isTypingInInput) {
+        e.preventDefault();
+        setSelectedColIdx((prev) => Math.max(0, prev - 1));
+      } else if (e.key === 'Enter' && !isTypingInInput) {
+        e.preventDefault();
+        const activeProduct = products[selectedRowIdx];
+        if (activeProduct) {
+          startInlineEditCell(activeProduct, selectedColIdx);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    modalOpen,
+    barcodeViewTarget,
+    editingCell,
+    products,
+    selectedRowIdx,
+    selectedColIdx,
+    nextCursor,
+    loadingMore,
+    loadProducts,
+    startInlineEditCell,
+  ]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadProducts(null, false);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [loadProducts]);
+
+  const handlePopupAddBarcode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!barcodeViewTarget || !window.poshak?.groceryProducts) return;
+    const code = popupScanCode.trim();
+    if (!code) return;
+    setPopupBusy(true);
+    setPopupError(null);
+    try {
+      const res = await window.poshak.groceryProducts.update({
+        id: barcodeViewTarget.id,
+        addBarcodes: [{ code, label: popupScanLabel.trim() || null }],
+      });
+      if (!res.ok) {
+        setPopupError(res.error.message);
+        popupScanInputRef.current?.select();
+        return;
+      }
+      setBarcodeViewTarget(res.data);
+      setProducts((prev) => prev.map((p) => (p.id === res.data.id ? res.data : p)));
+      setPopupScanCode('');
+      setPopupScanLabel('');
+      popupScanInputRef.current?.focus();
+    } finally {
+      setPopupBusy(false);
+    }
   };
 
-  const handleAddBarcodeChip = () => {
-    const code = scanInput.trim();
+  const handlePopupRemoveBarcode = async (barcodeId: string) => {
+    if (!barcodeViewTarget || !window.poshak?.groceryProducts) return;
+    setPopupBusy(true);
+    setPopupError(null);
+    try {
+      const res = await window.poshak.groceryProducts.update({
+        id: barcodeViewTarget.id,
+        deactivateBarcodeIds: [barcodeId],
+      });
+      if (!res.ok) {
+        setPopupError(res.error.message);
+        return;
+      }
+      setBarcodeViewTarget(res.data);
+      setProducts((prev) => prev.map((p) => (p.id === res.data.id ? res.data : p)));
+    } finally {
+      setPopupBusy(false);
+    }
+  };
+
+  const buildBoxBarcodeLabel = () => {
+    const parsed = boxPricePkr.trim() ? tryParsePkrToPaisa(boxPricePkr.trim()) : null;
+    return parsed !== null && parsed > 0n ? `BOX:${parsed.toString()}` : 'BOX';
+  };
+
+  const handleAddBarcodeChip = (kind: 'PCS' | 'BOX') => {
+    const code = (kind === 'BOX' ? boxScanInput : scanInput).trim();
     if (!code) return;
     if (
       pendingBarcodes.some((b) => b.code === code) ||
       (editing?.barcodes.some((b) => b.code === code && !deactivateIds.includes(b.id)) ?? false)
     ) {
       setModalError(`Barcode "${code}" is already in this product's list.`);
-      setScanInput('');
-      scanInputRef.current?.focus();
+      if (kind === 'BOX') {
+        setBoxScanInput('');
+        boxScanInputRef.current?.focus();
+      } else {
+        setScanInput('');
+        scanInputRef.current?.focus();
+      }
       return;
     }
     setModalError(null);
-    setPendingBarcodes((prev) => [...prev, { code, label: scanLabelInput.trim() }]);
-    setScanInput('');
-    setScanLabelInput('');
-    scanInputRef.current?.focus();
+    setPendingBarcodes((prev) => [
+      ...prev,
+      { code, label: kind === 'BOX' ? buildBoxBarcodeLabel() : '' },
+    ]);
+    if (kind === 'BOX') {
+      setBoxScanInput('');
+      boxScanInputRef.current?.focus();
+    } else {
+      setScanInput('');
+      scanInputRef.current?.focus();
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!window.poshak?.groceryProducts) return;
 
-    // If user typed/scanned a barcode and clicked Save directly without pressing Add
-    const extraBarcode = scanInput.trim();
+    // If user typed/scanned a Piece or Box barcode and clicked Save directly without pressing + Add
+    const extraPcsBarcode = scanInput.trim();
+    const extraBoxBarcode = boxScanInput.trim();
     const allNewBarcodes = [...pendingBarcodes];
-    if (extraBarcode && !allNewBarcodes.some((b) => b.code === extraBarcode)) {
-      allNewBarcodes.push({ code: extraBarcode, label: scanLabelInput.trim() });
+    if (extraPcsBarcode && !allNewBarcodes.some((b) => b.code === extraPcsBarcode)) {
+      allNewBarcodes.push({ code: extraPcsBarcode, label: '' });
+    }
+    if (extraBoxBarcode && !allNewBarcodes.some((b) => b.code === extraBoxBarcode)) {
+      allNewBarcodes.push({ code: extraBoxBarcode, label: buildBoxBarcodeLabel() });
     }
 
     setSaving(true);
@@ -226,15 +436,16 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
           id: editing.id,
           itemCode: itemCode.trim() || undefined,
           name: name.trim(),
-          brand: brand.trim() || null,
           categoryId,
           unitType,
           sellingPricePkr: sellingPricePkr.trim(),
           lowStockThreshold: parsedThreshold,
           packSizeInput: packSizeInput.trim() || null,
-          packUnitLabel: packSizeInput.trim() ? packUnitLabel.trim() || 'Carton' : null,
-          isQuickTap,
+          packUnitLabel: packSizeInput.trim() ? packUnitLabel.trim() || 'Box' : null,
+          packPricePkr: boxPricePkr.trim() || null,
           isActive,
+          costPkr: initialCostPkr.trim() || null,
+          stockInput: initialStockInput.trim() !== '' ? initialStockInput.trim() : null,
           addBarcodes: allNewBarcodes.map((b) => ({
             code: b.code,
             label: b.label || null,
@@ -249,24 +460,22 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
         const res = await window.poshak.groceryProducts.create({
           itemCode: itemCode.trim() || null,
           name: name.trim(),
-          brand: brand.trim() || null,
+          brand: null,
           categoryId,
           unitType,
           sellingPricePkr: sellingPricePkr.trim(),
           lowStockThreshold: parsedThreshold,
           packSizeInput: packSizeInput.trim() || null,
-          packUnitLabel: packSizeInput.trim() ? packUnitLabel.trim() || 'Carton' : null,
-          isQuickTap,
+          packUnitLabel: packSizeInput.trim() ? packUnitLabel.trim() || 'Box' : null,
+          packPricePkr: boxPricePkr.trim() || null,
+          isQuickTap: false,
           barcodes: allNewBarcodes.map((b) => ({
             code: b.code,
             label: b.label || null,
           })),
-          generateInternalBarcode: generateInternal,
+          generateInternalBarcode: false,
           initialStockInput: initialStockInput.trim() || null,
           initialCostPkr: initialCostPkr.trim() || null,
-          initialExpiryDate: initialExpiryDate.trim()
-            ? new Date(`${initialExpiryDate.trim()}T00:00:00.000Z`).toISOString()
-            : null,
         });
         if (!res.ok) {
           setModalError(res.error.message);
@@ -282,29 +491,27 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <Card>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            marginBottom: 14,
-          }}
-        >
-          <div>
-            <h2 className="card-title">Grocery Products</h2>
-            <p className="card-subtitle" style={{ marginBottom: 0 }}>
-              Add products with unit (pcs / kg / g / liter) and scan one or multiple company barcodes (e.g. same-price biscuits).
-            </p>
-          </div>
-          <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={15} />
-            Add Product
-          </button>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+        }}
+      >
+        <div>
+          <h2 className="card-title" style={{ margin: 0 }}>Grocery Products</h2>
+          <p className="card-subtitle" style={{ margin: 0 }}>
+            <strong>↑↓←→</strong> Excel navigation · <strong>Enter</strong> inline edit / Barcodes · <strong>F2</strong> New Product
+          </p>
         </div>
+        <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+          <Plus size={15} />
+          Add Product (F2)
+        </button>
+      </div>
 
         <div
           style={{
@@ -385,7 +592,6 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
         </div>
 
         {error && <div className="alert alert-error">{error}</div>}
-        {toastMsg && <div className="alert alert-success">{toastMsg}</div>}
 
         {loading ? (
           <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -396,170 +602,303 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
             No products found. Click <strong>Add Product</strong> to add your first grocery item.
           </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table className="kv-table">
+          <div className="excel-grid-wrap">
+            <table className="excel-grid-table">
               <thead>
                 <tr>
-                  <th>Product &amp; Brand</th>
-                  <th>Category</th>
-                  <th>Unit / Pack</th>
-                  <th style={{ textAlign: 'right' }}>Sale Rate</th>
-                  <th>Company Barcodes</th>
-                  <th>Flags</th>
-                  <th style={{ textAlign: 'right' }}>Actions</th>
+                  <th style={{ background: '#cbd5e1', color: '#0f172a', textAlign: 'center', width: 42 }}>#</th>
+                  <th style={{ background: '#e0f2fe', color: '#0369a1', textAlign: 'left', width: 96 }}>Item #</th>
+                  <th style={{ background: '#f1f5f9', color: '#0f172a', textAlign: 'left' }}>Product Name</th>
+                  <th style={{ background: '#f1f5f9', color: '#334155', textAlign: 'center', width: 64 }}>Unit</th>
+                  <th style={{ background: '#fef3c7', color: '#92400e', textAlign: 'right', width: 86 }}>Cost</th>
+                  <th style={{ background: '#dbeafe', color: '#1e40af', textAlign: 'right', width: 92 }}>Retail</th>
+                  <th style={{ background: '#dcfce7', color: '#15803d', textAlign: 'right', width: 84 }}>Margin</th>
+                  <th style={{ background: '#ccfbf1', color: '#0f766e', textAlign: 'right', width: 92 }}>Stock</th>
+                  <th style={{ background: '#f1f5f9', color: '#0f172a', textAlign: 'center', width: 136 }}>Barcodes</th>
+                  <th style={{ background: '#f1f5f9', color: '#0f172a', textAlign: 'center', width: 88 }}>Edit</th>
                 </tr>
               </thead>
               <tbody>
-                {products.map((p) => (
-                  <tr key={p.id} style={{ opacity: p.isActive ? 1 : 0.6 }}>
-                    <td>
-                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{p.name}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {p.brand ? `${p.brand} · ` : ''}
-                        <span className="mono">{p.code}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <Badge variant="neutral">{p.categoryName}</Badge>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                        <Badge variant={p.allowDecimalQty ? 'accent' : 'neutral'}>
-                          {p.unitLabel}
-                          {p.allowDecimalQty ? ' (decimal)' : ''}
-                        </Badge>
-                        {p.packSizeDisplay && (
-                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            1 {p.packUnitLabel || 'Pack'} = {p.packSizeDisplay} {p.unitLabel}
-                          </span>
+                {products.map((p, idx) => {
+                  const avail = p.availableQty ?? 0;
+                  const marginPaisa = p.unitMarginPaisa ? BigInt(p.unitMarginPaisa) : null;
+                  const isRowSelected = idx === selectedRowIdx;
+                  const activeCellStyle = (col: number): React.CSSProperties =>
+                    isRowSelected && selectedColIdx === col
+                      ? {
+                          outline: '2px solid #15803d',
+                          outlineOffset: '-2px',
+                          background: '#ffffff',
+                        }
+                      : {};
+
+                  const isEditingThis = (col: number) =>
+                    editingCell?.productId === p.id && editingCell.colIdx === col;
+
+                  return (
+                    <tr
+                      key={p.id}
+                      ref={(el) => {
+                        rowRefs.current[idx] = el;
+                      }}
+                      onClick={() => setSelectedRowIdx(idx)}
+                      className={isRowSelected ? 'excel-row-selected' : undefined}
+                      style={{ opacity: p.isActive ? 1 : 0.6, cursor: 'pointer' }}
+                    >
+                      <td className="excel-row-gutter tabular-nums">{idx + 1}</td>
+                      <td className="mono tabular-nums" style={{ color: '#0369a1', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                        {p.code}
+                      </td>
+                      <td
+                        onClick={() => {
+                          setSelectedRowIdx(idx);
+                          setSelectedColIdx(0);
+                        }}
+                        onDoubleClick={() => startInlineEditCell(p, 0)}
+                        style={{ fontWeight: 700, color: '#0f172a', ...activeCellStyle(0) }}
+                      >
+                        {isEditingThis(0) ? (
+                          <input
+                            autoFocus
+                            type="text"
+                            className="input"
+                            style={{ padding: '2px 6px', fontSize: 12.5, fontWeight: 700 }}
+                            value={editingCell?.value ?? ''}
+                            onChange={(e) =>
+                              setEditingCell((prev) => (prev ? { ...prev, value: e.target.value } : null))
+                            }
+                            onBlur={() => void commitInlineEdit()}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void commitInlineEdit();
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setEditingCell(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <>
+                            {p.name}
+                            {p.brand && (
+                              <span style={{ fontWeight: 500, color: '#64748b', marginLeft: 6, fontSize: 11.5 }}>
+                                ({p.brand})
+                              </span>
+                            )}
+                          </>
                         )}
-                      </div>
-                    </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <strong className="tabular-nums">{p.sellingPricePkr}</strong>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>per {p.unitLabel}</div>
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      {p.barcodes.length === 0 ? (
-                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>No barcode</span>
-                      ) : (
+                      </td>
+                      <td style={{ textAlign: 'center', color: '#475569', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {p.unitLabel}
+                      </td>
+                      <td
+                        onClick={() => {
+                          setSelectedRowIdx(idx);
+                          setSelectedColIdx(1);
+                        }}
+                        onDoubleClick={() => startInlineEditCell(p, 1)}
+                        style={{
+                          textAlign: 'right',
+                          whiteSpace: 'nowrap',
+                          background: isRowSelected ? undefined : '#fffbeb',
+                          ...activeCellStyle(1),
+                        }}
+                        className="tabular-nums"
+                      >
+                        {isEditingThis(1) ? (
+                          <input
+                            autoFocus
+                            type="text"
+                            inputMode="decimal"
+                            className="input tabular-nums"
+                            style={{ padding: '2px 5px', fontSize: 12.5, textAlign: 'right', width: 70 }}
+                            value={editingCell?.value ?? ''}
+                            onChange={(e) =>
+                              setEditingCell((prev) => (prev ? { ...prev, value: e.target.value } : null))
+                            }
+                            onBlur={() => void commitInlineEdit()}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void commitInlineEdit();
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setEditingCell(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <strong style={{ color: '#92400e' }}>
+                            {p.unitCostPaisa ? formatPaisaPlain(BigInt(p.unitCostPaisa)) : '—'}
+                          </strong>
+                        )}
+                      </td>
+                      <td
+                        onClick={() => {
+                          setSelectedRowIdx(idx);
+                          setSelectedColIdx(2);
+                        }}
+                        onDoubleClick={() => startInlineEditCell(p, 2)}
+                        style={{
+                          textAlign: 'right',
+                          whiteSpace: 'nowrap',
+                          background: isRowSelected ? undefined : '#eff6ff',
+                          ...activeCellStyle(2),
+                        }}
+                        className="tabular-nums"
+                      >
+                        {isEditingThis(2) ? (
+                          <input
+                            autoFocus
+                            type="text"
+                            inputMode="decimal"
+                            className="input tabular-nums"
+                            style={{ padding: '2px 5px', fontSize: 12.5, textAlign: 'right', width: 74 }}
+                            value={editingCell?.value ?? ''}
+                            onChange={(e) =>
+                              setEditingCell((prev) => (prev ? { ...prev, value: e.target.value } : null))
+                            }
+                            onBlur={() => void commitInlineEdit()}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void commitInlineEdit();
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setEditingCell(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <strong style={{ color: '#1e40af' }}>
+                            {formatPaisaPlain(BigInt(p.sellingPricePaisa))}
+                          </strong>
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap', background: isRowSelected ? undefined : marginPaisa !== null && marginPaisa < 0n ? '#fef2f2' : '#f0fdf4' }} className="tabular-nums">
+                        {marginPaisa === null ? (
+                          <span style={{ color: 'var(--text-muted)' }}>—</span>
+                        ) : (
+                          <strong style={{ color: marginPaisa >= 0n ? '#15803d' : '#b91c1c' }}>
+                            {formatPaisaPlain(marginPaisa)}
+                          </strong>
+                        )}
+                      </td>
+                      <td
+                        onClick={() => {
+                          setSelectedRowIdx(idx);
+                          setSelectedColIdx(3);
+                        }}
+                        onDoubleClick={() => startInlineEditCell(p, 3)}
+                        style={{
+                          textAlign: 'right',
+                          whiteSpace: 'nowrap',
+                          background: isRowSelected ? undefined : '#f0fdfa',
+                          ...activeCellStyle(3),
+                        }}
+                        className="tabular-nums"
+                      >
+                        {isEditingThis(3) ? (
+                          <input
+                            autoFocus
+                            type="text"
+                            inputMode={p.allowDecimalQty ? 'decimal' : 'numeric'}
+                            className="input tabular-nums"
+                            style={{ padding: '2px 5px', fontSize: 12.5, textAlign: 'right', width: 74 }}
+                            value={editingCell?.value ?? ''}
+                            onChange={(e) =>
+                              setEditingCell((prev) => (prev ? { ...prev, value: e.target.value } : null))
+                            }
+                            onBlur={() => void commitInlineEdit()}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void commitInlineEdit();
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setEditingCell(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <strong style={{ color: avail <= 0 ? '#b91c1c' : '#0f766e' }}>
+                            {p.availableQtyDisplay ?? `${avail} ${p.unitLabel}`}
+                          </strong>
+                        )}
+                      </td>
+                      <td
+                        onClick={() => {
+                          setSelectedRowIdx(idx);
+                          setSelectedColIdx(4);
+                        }}
+                        style={{ textAlign: 'center', whiteSpace: 'nowrap', ...activeCellStyle(4) }}
+                      >
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedRowIdx(idx);
+                            setSelectedColIdx(4);
                             setBarcodeViewTarget(p);
                             setBarcodeViewFilter('');
+                            setPopupScanCode('');
+                            setPopupScanLabel('');
+                            setPopupError(null);
                           }}
-                          title="Click to view all assigned company barcodes"
+                          title="Click or press Enter to view / scan barcodes directly"
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: 6,
-                            padding: '4px 10px',
+                            gap: 5,
+                            padding: '2px 8px',
                             borderRadius: 999,
-                            background: '#f0fdf4',
-                            border: '1px solid #86efac',
-                            color: '#14532d',
-                            fontSize: 12,
+                            background: p.barcodes.length > 0 ? '#f0fdf4' : '#f8fafc',
+                            border: `1px solid ${p.barcodes.length > 0 ? '#86efac' : '#cbd5e1'}`,
+                            color: p.barcodes.length > 0 ? '#14532d' : '#475569',
+                            fontSize: 11.5,
                             fontWeight: 600,
                             cursor: 'pointer',
                             fontFamily: 'inherit',
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          <Barcode size={13} />
-                          <span>
-                            {p.barcodes.length} {p.barcodes.length === 1 ? 'Barcode' : 'Barcodes'}
-                          </span>
-                          <span style={{ fontSize: 11, color: '#15803d', fontWeight: 700 }}>
-                            · View
-                          </span>
+                          <Barcode size={12} />
+                          <span>{p.barcodes.length > 0 ? `${p.barcodes.length} · View / Add` : '+ Add'}</span>
                         </button>
-                      )}
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                        {p.isQuickTap && (
-                          <Badge variant="success">
-                            <Zap size={10} /> Quick-Tap
-                          </Badge>
-                        )}
-                        {!p.isActive && <Badge variant="danger">Archived</Badge>}
-                      </div>
-                    </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', gap: 6 }}>
+                      </td>
+                      <td
+                        onClick={() => {
+                          setSelectedRowIdx(idx);
+                          setSelectedColIdx(5);
+                        }}
+                        style={{ textAlign: 'center', whiteSpace: 'nowrap', ...activeCellStyle(5) }}
+                      >
                         <button
                           type="button"
-                          className="btn"
-                          style={{ padding: '4px 8px', fontSize: 12 }}
-                          onClick={() =>
-                            setStockInTarget({
-                              id: p.id,
-                              sku: p.sku,
-                              sellingPricePaisa: p.sellingPricePaisa,
-                              sellingPricePkr: p.sellingPricePkr,
-                              customThreshold: p.lowStockThreshold,
-                              effectiveThreshold: p.lowStockThreshold ?? 2,
-                              isLowStock: false,
-                              unitType: p.unitType,
-                              unitLabel: p.unitLabel,
-                              allowDecimalQty: p.allowDecimalQty,
-                              qtyScale: p.qtyScale,
-                              isActive: p.isActive,
-                              designId: p.designId,
-                              designCode: p.code,
-                              designName: p.name,
-                              brand: p.brand,
-                              sizeName: 'Standard',
-                              sizeCode: 'STD',
-                              colorName: 'Default',
-                              colorCode: 'NA',
-                              colorHex: null,
-                              availableQty: 0,
-                              knownCostValuePaisa: '0',
-                              knownCostValuePkr: 'Rs 0',
-                              unknownCostUnits: 0,
-                              activeBatchCount: 0,
-                              createdAt: p.createdAt,
-                            })
-                          }
-                          title="Receive stock directly for this product"
+                          className="btn btn-primary"
+                          style={{ padding: '2px 10px', fontSize: 11.5 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedRowIdx(idx);
+                            setSelectedColIdx(5);
+                            openEditModal(p);
+                          }}
                         >
-                          <PackagePlus size={13} />
-                          + Stock
-                        </button>
-                        {onOpenBulkBarcodes && (
-                          <button
-                            type="button"
-                            className="btn"
-                            style={{ padding: '4px 8px', fontSize: 12 }}
-                            onClick={() => onOpenBulkBarcodes(p.id)}
-                            title="Scan multiple barcodes for this product"
-                          >
-                            <ScanBarcode size={13} />
-                            + Barcodes
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn"
-                          style={{ padding: '4px 8px', fontSize: 12 }}
-                          onClick={() => openEditModal(p)}
-                        >
-                          <Edit3 size={13} />
+                          <Edit3 size={12} />
                           Edit
                         </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
 
         {nextCursor && (
-          <div style={{ marginTop: 14, textAlign: 'center' }}>
+          <div style={{ marginTop: 6, textAlign: 'center' }}>
             <button
               type="button"
               className="btn"
@@ -570,7 +909,6 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
             </button>
           </div>
         )}
-      </Card>
 
       <Modal
         open={modalOpen}
@@ -578,64 +916,122 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
         onClose={() => !saving && setModalOpen(false)}
         maxWidth={640}
       >
-        <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {modalError && <div className="alert alert-error">{modalError}</div>}
 
-          <div style={{ display: 'grid', gridTemplateColumns: '0.7fr 1.3fr 1fr', gap: 10 }}>
+          {/* Step 1: Item # & Name */}
+          <div
+            style={{
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: 10,
+              padding: 12,
+              display: 'grid',
+              gridTemplateColumns: '0.72fr 1.68fr',
+              gap: 10,
+            }}
+          >
             <div>
-              <label className="field-label">Item # (Optional)</label>
+              <label className="field-label" style={{ color: '#0369a1', fontWeight: 700 }}>
+                Item # (Optional)
+              </label>
               <input
                 type="text"
                 className="input mono"
+                style={{ fontWeight: 700, borderColor: '#bae6fd', background: '#ffffff' }}
                 value={itemCode}
                 onChange={(e) => setItemCode(e.target.value)}
                 placeholder="Auto (e.g. 267)"
               />
             </div>
             <div>
-              <label className="field-label">Product Name *</label>
+              <label className="field-label" style={{ color: '#0f172a', fontWeight: 700 }}>
+                Product Name *
+              </label>
               <input
+                autoFocus
                 type="text"
                 className="input"
+                style={{ fontWeight: 700, fontSize: 14, background: '#ffffff' }}
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Biscuits Rs. 50 / Cheeni (Sugar)"
               />
             </div>
-            <div>
-              <label className="field-label">Brand (Optional)</label>
+          </div>
+
+          {/* Step 2: Color-Coded Cost, Retail, Stock + Live Profit Margin Pill */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+            <div style={{ background: '#fffbeb', border: '1.5px solid #fcd34d', borderRadius: 10, padding: '8px 10px' }}>
+              <CurrencyInput
+                label="Khareed Cost"
+                value={initialCostPkr}
+                onChange={setInitialCostPkr}
+                required={false}
+                placeholder="e.g. 40"
+              />
+            </div>
+            <div style={{ background: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: 10, padding: '8px 10px' }}>
+              <CurrencyInput
+                label={`Retail / Sale *`}
+                value={sellingPricePkr}
+                onChange={setSellingPricePkr}
+                placeholder="e.g. 50"
+                required
+              />
+            </div>
+            <div style={{ background: '#f0fdfa', border: '1.5px solid #5eead4', borderRadius: 10, padding: '8px 10px' }}>
+              <label className="field-label" style={{ color: '#0f766e', fontWeight: 700, marginBottom: 4 }}>
+                {editing ? 'Current Stock' : 'Stock Qty'} ({unitType === 'KG' ? 'kg' : unitType === 'LITER' ? 'liter' : unitType === 'GRAM' ? 'g' : 'pcs'})
+              </label>
               <input
                 type="text"
-                className="input"
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
-                placeholder="e.g. LU, Tapal, Dalda, Loose"
+                className="input tabular-nums"
+                style={{ fontWeight: 700, background: '#ffffff' }}
+                value={initialStockInput}
+                onChange={(e) => setInitialStockInput(e.target.value)}
+                placeholder={unitType === 'KG' ? 'e.g. 50' : unitType === 'LITER' ? 'e.g. 20' : 'e.g. 24'}
               />
             </div>
           </div>
 
-          <div className="grid-2">
-            <div>
-              <label className="field-label">Category *</label>
-              <select
-                className="input"
-                required
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
+          {/* Live Profit / Margin Preview Bar */}
+          {(() => {
+            const costP = initialCostPkr.trim() ? tryParsePkrToPaisa(initialCostPkr.trim()) : null;
+            const sellP = sellingPricePkr.trim() ? tryParsePkrToPaisa(sellingPricePkr.trim()) : null;
+            if (costP === null || sellP === null || sellP <= 0n) return null;
+            const marginP = sellP - costP;
+            const pctBps = (marginP * 1000n) / sellP;
+            const pctStr = `${(Number(pctBps) / 10).toFixed(1)}%`;
+            const isProfit = marginP >= 0n;
+            return (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  background: isProfit ? '#dcfce7' : '#fee2e2',
+                  border: `1px solid ${isProfit ? '#86efac' : '#fca5a5'}`,
+                  color: isProfit ? '#14532d' : '#991b1b',
+                  fontSize: 13,
+                  fontWeight: 700,
+                }}
               >
-                <option value="" disabled>
-                  Select category...
-                </option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <span>Live Profit / Margin per {unitType === 'KG' ? 'kg' : unitType === 'LITER' ? 'liter' : unitType === 'GRAM' ? 'g' : 'pc'}:</span>
+                <span className="tabular-nums" style={{ fontSize: 14.5 }}>
+                  {formatPaisaPlain(marginP)} ({pctStr})
+                </span>
+              </div>
+            );
+          })()}
+
+          {/* Unit & Pack Size (1 Box = ? pcs) */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.95fr 0.95fr', gap: 10 }}>
             <div>
-              <label className="field-label">Unit *</label>
+              <label className="field-label">Unit</label>
               <select
                 className="input"
                 value={unitType}
@@ -643,7 +1039,7 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
                   const next = e.target.value as GroceryUnitType;
                   setUnitType(next);
                   if (!packSizeInput) {
-                    setPackUnitLabel(next === 'KG' ? 'Bori' : 'Carton');
+                    setPackUnitLabel(next === 'KG' ? 'Bori' : 'Box');
                   }
                 }}
               >
@@ -654,193 +1050,217 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
                 ))}
               </select>
             </div>
-          </div>
-
-          <div className="grid-2">
             <div>
-              <CurrencyInput
-                label={`Sale Rate (PKR per ${unitType === 'KG' ? 'kg' : unitType === 'LITER' ? 'liter' : unitType === 'GRAM' ? 'g' : 'pcs'})`}
-                value={sellingPricePkr}
-                onChange={setSellingPricePkr}
-                placeholder="e.g. 50 or 160"
-                required
-              />
-            </div>
-            <div>
-              <label className="field-label">Low-Stock Alert Threshold (Optional)</label>
-              <input
-                type="number"
-                min={0}
-                max={10000}
-                className="input"
-                value={lowStockThreshold}
-                onChange={(e) => setLowStockThreshold(e.target.value)}
-                placeholder="Default from Settings"
-              />
-            </div>
-          </div>
-
-          <div className="grid-2">
-            <div>
-              <label className="field-label">Default Carton / Bori Pack Size (Optional)</label>
+              <label className="field-label">Pack Size (1 {packUnitLabel || 'Box'} = ?)</label>
               <input
                 type="text"
                 className="input"
                 value={packSizeInput}
                 onChange={(e) => setPackSizeInput(e.target.value)}
-                placeholder={unitType === 'KG' ? 'e.g. 50 (for 50 kg bori)' : 'e.g. 24 (for 24 pcs carton)'}
+                placeholder={unitType === 'KG' ? 'e.g. 50 kg' : 'e.g. 24 pcs'}
               />
             </div>
             <div>
-              <label className="field-label">Pack Label</label>
-              <input
-                type="text"
+              <label className="field-label">Pack Type</label>
+              <select
                 className="input"
                 value={packUnitLabel}
-                onChange={(e) => setPackUnitLabel(e.target.value)}
-                placeholder="Carton / Bori / Dozen / Pack"
-              />
+                onChange={(e) => {
+                  const nextLabel = e.target.value;
+                  setPackUnitLabel(nextLabel);
+                  if (nextLabel === 'Dozen' && !packSizeInput.trim()) {
+                    setPackSizeInput('12');
+                  }
+                }}
+              >
+                <option value="Box">Box</option>
+                <option value="Dozen">Dozen (12 pcs)</option>
+                <option value="Pet">Pet (Bottles)</option>
+                <option value="Packet">Packet</option>
+                <option value="Carton">Carton</option>
+                <option value="Bori">Bori</option>
+              </select>
             </div>
           </div>
 
-          {!editing && (
-            <div
-              style={{
-                border: '1px solid #cbd5e1',
-                borderRadius: 10,
-                padding: 12,
-                background: '#f8fafc',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-              }}
-            >
-              <div style={{ fontWeight: 700, fontSize: 12.5, color: '#14532d' }}>
-                Opening Stock (Optional — POS par foran bechne ke liye)
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, alignItems: 'end' }}>
-                <div>
-                  <label className="field-label">
-                    Initial Stock ({unitType === 'KG' ? 'kg' : unitType === 'LITER' ? 'liter' : unitType === 'GRAM' ? 'g' : 'pcs'})
-                  </label>
-                  <input
-                    type="text"
-                    className="input"
-                    value={initialStockInput}
-                    onChange={(e) => setInitialStockInput(e.target.value)}
-                    placeholder={unitType === 'KG' ? 'e.g. 50' : 'e.g. 24'}
-                  />
-                </div>
-                <CurrencyInput
-                  label="Khareed Rate (PKR)"
-                  value={initialCostPkr}
-                  onChange={setInitialCostPkr}
-                  required={false}
-                  placeholder="e.g. 140"
+          {/* Separate Piece Barcode (1 pc) & Box Barcode + Box Rate (Full Box) */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.35fr', gap: 10, alignItems: 'end' }}>
+            {/* Piece Barcode */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <label className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700, color: '#14532d' }}>
+                <Barcode size={14} />
+                Piece Barcode (1 {unitType === 'KG' ? 'kg' : unitType === 'LITER' ? 'L' : unitType === 'GRAM' ? 'g' : 'pc'})
+              </label>
+              <div style={{ display: 'flex', gap: 5 }}>
+                <input
+                  ref={scanInputRef}
+                  type="text"
+                  className="input mono"
+                  style={{ flex: 1 }}
+                  value={scanInput}
+                  onChange={(e) => setScanInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddBarcodeChip('PCS');
+                    }
+                  }}
+                  placeholder="Scan 1 piece barcode..."
                 />
-                <div>
-                  <label className="field-label">Expiry Date (Optional)</label>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '6px 10px', fontWeight: 700, color: '#14532d' }}
+                  onClick={() => handleAddBarcodeChip('PCS')}
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+            </div>
+
+            {/* Box / Carton Barcode + Box Rate */}
+            <div style={{ display: 'grid', gridTemplateColumns: '0.68fr 1.32fr', gap: 6, alignItems: 'end' }}>
+              <div>
+                <label className="field-label" style={{ fontWeight: 700, color: '#92400e', whiteSpace: 'nowrap' }}>
+                  {packUnitLabel || 'Box'} Rate
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="input tabular-nums"
+                  style={{ borderColor: '#fcd34d', background: '#fffbeb', fontWeight: 700 }}
+                  value={boxPricePkr}
+                  onChange={(e) => setBoxPricePkr(e.target.value)}
+                  placeholder="e.g. 380"
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <label className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700, color: '#92400e' }}>
+                  <Barcode size={14} />
+                  {packUnitLabel || 'Box'} Barcode {packSizeInput.trim() ? `(${packSizeInput.trim()})` : ''}
+                </label>
+                <div style={{ display: 'flex', gap: 5 }}>
                   <input
-                    type="date"
-                    className="input"
-                    value={initialExpiryDate}
-                    onChange={(e) => setInitialExpiryDate(e.target.value)}
+                    ref={boxScanInputRef}
+                    type="text"
+                    className="input mono"
+                    style={{ flex: 1, borderColor: '#fcd34d' }}
+                    value={boxScanInput}
+                    onChange={(e) => setBoxScanInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddBarcodeChip('BOX');
+                      }
+                    }}
+                    placeholder="Scan box barcode..."
                   />
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '6px 10px', fontWeight: 700, color: '#92400e', borderColor: '#fcd34d', background: '#fffbeb' }}
+                    onClick={() => handleAddBarcodeChip('BOX')}
+                  >
+                    <Plus size={14} />
+                  </button>
                 </div>
               </div>
             </div>
-          )}
+          </div>
 
-          {/* Direct Company Barcode Scan & Multi-Barcode List */}
-          <div
-            style={{
-              border: '1.5px dashed #15803d',
-              borderRadius: 10,
-              padding: 12,
-              background: '#f0fdf4',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontWeight: 700, fontSize: 13, color: '#14532d', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <ScanBarcode size={16} />
-                Company Barcodes (Scan 1 or Multiple Same-Price Items)
-              </span>
-              <Badge variant="success">
-                {(editing?.barcodes.filter((b) => !deactivateIds.includes(b.id)).length ?? 0) +
-                  pendingBarcodes.length}{' '}
-                mapped
-              </Badge>
-            </div>
-            <p style={{ margin: 0, fontSize: 12, color: '#166534' }}>
-              USB scanner se barcode scan karein (ya type kar ke Enter dabayein). Same price wale items (e.g. Super Biscuit, Marie Biscuit) sab ek hi product mein add kar sakte hain.
-            </p>
-
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <input
-                ref={scanInputRef}
-                type="text"
-                className="input mono"
-                style={{ flex: '2 1 180px' }}
-                value={scanInput}
-                onChange={(e) => setScanInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddBarcodeChip();
-                  }
-                }}
-                placeholder="Scan or type barcode & press Enter..."
-              />
-              <input
-                type="text"
-                className="input"
-                style={{ flex: '1.3 1 140px' }}
-                value={scanLabelInput}
-                onChange={(e) => setScanLabelInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddBarcodeChip();
-                  }
-                }}
-                placeholder="Item label (e.g. Super Biscuit)"
-              />
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleAddBarcodeChip}
-              >
-                <Plus size={14} /> Add
-              </button>
-            </div>
-
-            {/* Existing barcodes (when editing) + newly scanned pending barcodes */}
+          {/* Added Piece & Box Barcodes */}
+          {((editing?.barcodes.filter((b) => !deactivateIds.includes(b.id)).length ?? 0) > 0 ||
+            pendingBarcodes.length > 0) && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {editing?.barcodes
                 .filter((b) => !deactivateIds.includes(b.id))
-                .map((b) => (
+                .map((b) => {
+                  const boxMatch = /^BOX(?::(\d+))?$/i.exec(b.label ?? '');
+                  const isBox = Boolean(boxMatch);
+                  const boxPriceLabel = boxMatch?.[1] ? ` · Rs ${formatPaisaPlain(BigInt(boxMatch[1]))}` : '';
+                  return (
+                    <span
+                      key={b.id}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '4px 8px',
+                        borderRadius: 8,
+                        background: isBox ? '#fffbeb' : '#ffffff',
+                        border: `1px solid ${isBox ? '#f59e0b' : '#bbf7d0'}`,
+                        fontSize: 12,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 800,
+                          padding: '1px 5px',
+                          borderRadius: 4,
+                          background: isBox ? '#fde68a' : '#dcfce7',
+                          color: isBox ? '#92400e' : '#14532d',
+                        }}
+                      >
+                        {isBox ? `${(packUnitLabel || 'BOX').toUpperCase()}${boxPriceLabel}` : 'PCS'}
+                      </span>
+                      <span className="mono" style={{ fontWeight: 600 }}>{b.code}</span>
+                      {b.label && !isBox && <span style={{ color: '#14532d' }}>({b.label})</span>}
+                      <button
+                        type="button"
+                        title="Remove barcode"
+                        onClick={() => setDeactivateIds((prev) => [...prev, b.id])}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#b91c1c',
+                          cursor: 'pointer',
+                          padding: 0,
+                          display: 'inline-flex',
+                        }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </span>
+                  );
+                })}
+              {pendingBarcodes.map((b, idx) => {
+                const boxMatch = /^BOX(?::(\d+))?$/i.exec(b.label ?? '');
+                const isBox = Boolean(boxMatch);
+                const boxPriceLabel = boxMatch?.[1] ? ` · Rs ${formatPaisaPlain(BigInt(boxMatch[1]))}` : '';
+                return (
                   <span
-                    key={b.id}
+                    key={`${b.code}-${idx}`}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 6,
                       padding: '4px 8px',
                       borderRadius: 8,
-                      background: '#ffffff',
-                      border: '1px solid #bbf7d0',
+                      background: isBox ? '#fef3c7' : '#dcfce7',
+                      border: `1px solid ${isBox ? '#d97706' : '#16a34a'}`,
                       fontSize: 12,
                     }}
                   >
-                    <span className="mono" style={{ fontWeight: 600 }}>{b.code}</span>
-                    {b.label && <span style={{ color: '#14532d' }}>({b.label})</span>}
+                    <span
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 800,
+                        padding: '1px 5px',
+                        borderRadius: 4,
+                        background: isBox ? '#f59e0b' : '#15803d',
+                        color: '#ffffff',
+                      }}
+                    >
+                      {isBox ? `${(packUnitLabel || 'BOX').toUpperCase()}${boxPriceLabel}` : 'PCS'}
+                    </span>
+                    <span className="mono" style={{ fontWeight: 700 }}>{b.code}</span>
                     <button
                       type="button"
-                      title="Remove barcode"
-                      onClick={() => setDeactivateIds((prev) => [...prev, b.id])}
+                      title="Remove"
+                      onClick={() =>
+                        setPendingBarcodes((prev) => prev.filter((_, i) => i !== idx))
+                      }
                       style={{
                         border: 'none',
                         background: 'transparent',
@@ -853,69 +1273,13 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
                       <Trash2 size={12} />
                     </button>
                   </span>
-                ))}
-              {pendingBarcodes.map((b, idx) => (
-                <span
-                  key={`${b.code}-${idx}`}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '4px 8px',
-                    borderRadius: 8,
-                    background: '#dcfce7',
-                    border: '1px solid #16a34a',
-                    fontSize: 12,
-                  }}
-                >
-                  <span className="mono" style={{ fontWeight: 700 }}>{b.code}</span>
-                  {b.label && <span style={{ color: '#14532d', fontWeight: 600 }}>({b.label})</span>}
-                  <button
-                    type="button"
-                    title="Remove"
-                    onClick={() =>
-                      setPendingBarcodes((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                    style={{
-                      border: 'none',
-                      background: 'transparent',
-                      color: '#b91c1c',
-                      cursor: 'pointer',
-                      padding: 0,
-                      display: 'inline-flex',
-                    }}
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </span>
-              ))}
+                );
+              })}
             </div>
-          </div>
+          )}
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center' }}>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13 }}>
-              <input
-                type="checkbox"
-                checked={isQuickTap}
-                onChange={(e) => setIsQuickTap(e.target.checked)}
-              />
-              <span>
-                <strong>Show on POS Quick-Tap</strong> (for loose / non-barcode items)
-              </span>
-            </label>
-
-            {!editing && (
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13 }}>
-                <input
-                  type="checkbox"
-                  checked={generateInternal}
-                  onChange={(e) => setGenerateInternal(e.target.checked)}
-                />
-                <span>Auto-generate internal barcode if none scanned</span>
-              </label>
-            )}
-
-            {editing && (
+          {editing && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center' }}>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13 }}>
                 <input
                   type="checkbox"
@@ -924,8 +1288,8 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
                 />
                 <span>Active</span>
               </label>
-            )}
-          </div>
+            </div>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
             <button
@@ -988,6 +1352,56 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
                 </div>
               </div>
 
+              {/* Direct Scan & Add Barcodes Right Inside Popup */}
+              <form
+                onSubmit={(e) => void handlePopupAddBarcode(e)}
+                style={{
+                  display: 'flex',
+                  gap: 6,
+                  flexWrap: 'wrap',
+                  padding: '10px',
+                  borderRadius: 8,
+                  background: '#f0fdf4',
+                  border: '1.5px dashed #15803d',
+                }}
+              >
+                <input
+                  ref={popupScanInputRef}
+                  autoFocus
+                  type="text"
+                  className="input mono"
+                  style={{ flex: '1.4 1 180px', fontSize: 13 }}
+                  placeholder="Scan new barcode & press Enter..."
+                  value={popupScanCode}
+                  onChange={(e) => setPopupScanCode(e.target.value)}
+                  disabled={popupBusy}
+                />
+                <input
+                  type="text"
+                  className="input"
+                  style={{ flex: '1 1 120px', fontSize: 12.5 }}
+                  placeholder="Flavor / label (opt.)"
+                  value={popupScanLabel}
+                  onChange={(e) => setPopupScanLabel(e.target.value)}
+                  disabled={popupBusy}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ padding: '6px 12px', fontSize: 12.5 }}
+                  disabled={popupBusy || !popupScanCode.trim()}
+                >
+                  <Plus size={14} />
+                  {popupBusy ? 'Adding...' : 'Add'}
+                </button>
+              </form>
+
+              {popupError && (
+                <div className="alert alert-error" style={{ marginBottom: 0, padding: '6px 10px', fontSize: 12 }}>
+                  {popupError}
+                </div>
+              )}
+
               {barcodeViewTarget.barcodes.length > 5 && (
                 <div style={{ position: 'relative' }}>
                   <Search
@@ -1014,7 +1428,7 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
 
               <div
                 style={{
-                  maxHeight: 320,
+                  maxHeight: 300,
                   overflowY: 'auto',
                   border: '1px solid #cbd5e1',
                   borderRadius: 8,
@@ -1023,22 +1437,23 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
                 <table className="pos-bill-table">
                   <thead>
                     <tr>
-                      <th style={{ width: 54 }}>Sr.#</th>
+                      <th style={{ width: 48, textAlign: 'center' }}>Sr.#</th>
                       <th>Barcode Number</th>
                       <th>Label / Flavor</th>
+                      <th style={{ width: 44, textAlign: 'center' }}>Del</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filtered.length === 0 ? (
                       <tr>
-                        <td colSpan={3} style={{ textAlign: 'center', padding: 16, color: 'var(--text-muted)' }}>
-                          No matching barcodes found.
+                        <td colSpan={4} style={{ textAlign: 'center', padding: 16, color: 'var(--text-muted)' }}>
+                          No barcodes yet. Scan above to add directly!
                         </td>
                       </tr>
                     ) : (
                       filtered.map((b, idx) => (
                         <tr key={b.id}>
-                          <td className="tabular-nums" style={{ color: '#64748b', fontWeight: 600 }}>
+                          <td className="tabular-nums" style={{ textAlign: 'center', fontWeight: 700 }}>
                             {idx + 1}
                           </td>
                           <td className="mono" style={{ fontWeight: 700, color: '#0f172a' }}>
@@ -1046,6 +1461,18 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
                           </td>
                           <td style={{ color: b.label ? '#14532d' : '#94a3b8', fontWeight: b.label ? 600 : 400 }}>
                             {b.label || '—'}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '2px 5px', color: '#b91c1c' }}
+                              disabled={popupBusy}
+                              onClick={() => void handlePopupRemoveBarcode(b.id)}
+                              title="Remove barcode"
+                            >
+                              <Trash2 size={12} />
+                            </button>
                           </td>
                         </tr>
                       ))
@@ -1055,42 +1482,18 @@ export function GroceryProductsTab({ onOpenBulkBarcodes }: GroceryProductsTabPro
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                {onOpenBulkBarcodes && (
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      const id = barcodeViewTarget.id;
-                      setBarcodeViewTarget(null);
-                      onOpenBulkBarcodes(id);
-                    }}
-                  >
-                    <ScanBarcode size={14} />
-                    + Add / Manage Barcodes
-                  </button>
-                )}
                 <button
                   type="button"
                   className="btn btn-primary"
                   onClick={() => setBarcodeViewTarget(null)}
                 >
-                  Close
+                  Done
                 </button>
               </div>
             </div>
           );
         })()}
       </Modal>
-
-      <StockInModal
-        open={Boolean(stockInTarget)}
-        initialVariant={stockInTarget}
-        onClose={() => setStockInTarget(null)}
-        onSuccess={(msg) => {
-          setToastMsg(msg);
-          setStockInTarget(null);
-        }}
-      />
     </div>
   );
 }

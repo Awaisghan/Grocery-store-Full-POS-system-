@@ -45,7 +45,21 @@ export function Sidebar({ activeModule, collapsed = false, onSelect }: SidebarPr
                   onClick={() => onSelect(item.id)}
                 >
                   <span className="nav-item-left">
-                    <Icon size={17} strokeWidth={isActive ? 2.2 : 1.85} />
+                    <span
+                      style={{
+                        width: 26,
+                        height: 26,
+                        borderRadius: 7,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: isActive ? item.color : `${item.color}22`,
+                        color: isActive ? '#ffffff' : item.color,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Icon size={15} strokeWidth={2.2} />
+                    </span>
                     {!collapsed && <span className="nav-item-label">{item.label}</span>}
                   </span>
                 </button>

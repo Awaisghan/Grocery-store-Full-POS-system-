@@ -17,7 +17,6 @@ import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import type {
   BusinessDashboardData,
-  ExpiryAlertsResponse,
   SystemHealth,
   SystemInfo,
 } from '../../types/ipc';
@@ -40,7 +39,6 @@ export function DashboardWorkspace({
   onNavigate,
 }: DashboardWorkspaceProps) {
   const [data, setData] = useState<BusinessDashboardData | null>(null);
-  const [expiryAlerts, setExpiryAlerts] = useState<ExpiryAlertsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const seqRef = useRef(0);
@@ -55,21 +53,13 @@ export function DashboardWorkspace({
     setLoading(true);
     setError(null);
     try {
-      const [res, expRes] = await Promise.all([
-        window.poshak.reports.dashboard(),
-        window.poshak.inventory?.listExpiryAlerts
-          ? window.poshak.inventory.listExpiryAlerts({ status: 'ALERT_ONLY' })
-          : Promise.resolve(null),
-      ]);
+      const res = await window.poshak.reports.dashboard();
       if (seq !== seqRef.current) return;
       if (!res.ok) {
         setError(res.error.message);
         return;
       }
       setData(res.data);
-      if (expRes && expRes.ok) {
-        setExpiryAlerts(expRes.data);
-      }
     } finally {
       if (seq === seqRef.current) {
         setLoading(false);
@@ -124,7 +114,7 @@ export function DashboardWorkspace({
             </span>
             <span>
               <span className="dash-quick-label">Samaan Khareedein (Purchase)</span>
-              <span className="dash-quick-sub">Carton / Bori &amp; expiry entry</span>
+              <span className="dash-quick-sub">Carton / Bori stock entry</span>
             </span>
           </button>
 
@@ -161,49 +151,6 @@ export function DashboardWorkspace({
               <span className="dash-quick-sub">Rent, bills &amp; daily shop costs</span>
             </span>
           </button>
-        </div>
-      )}
-
-      {/* Batch Expiry Alerts Banner (Expired / Expiring Soon) */}
-      {expiryAlerts && (expiryAlerts.expiredCount > 0 || expiryAlerts.expiringSoonCount > 0) && (
-        <div
-          className={`alert ${expiryAlerts.expiredCount > 0 ? 'alert-error' : 'alert-warning'}`}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 10,
-            marginBottom: 0,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <AlertTriangle size={18} />
-            <div>
-              <strong>Batch Expiry Alert: </strong>
-              {expiryAlerts.expiredCount > 0 && (
-                <span>
-                  <strong>{expiryAlerts.expiredCount} expired</strong> batch(es) ({expiryAlerts.expiredValueDisplay})
-                  {expiryAlerts.expiringSoonCount > 0 ? ' · ' : ''}
-                </span>
-              )}
-              {expiryAlerts.expiringSoonCount > 0 && (
-                <span>
-                  <strong>{expiryAlerts.expiringSoonCount} expiring soon</strong> (within {expiryAlerts.warningDays} days · {expiryAlerts.expiringSoonValueDisplay})
-                </span>
-              )}
-            </div>
-          </div>
-          {onNavigate && (
-            <button
-              type="button"
-              className="btn"
-              style={{ padding: '5px 12px', fontSize: 12 }}
-              onClick={() => onNavigate('inventory-expiry')}
-            >
-              View Expiry Alerts
-            </button>
-          )}
         </div>
       )}
 

@@ -29,14 +29,14 @@ function escapeHtml(value) {
  *   isReprint: boolean,
  * }} params
  */
-const WHATSAPP_ICON_SVG = `<svg class="inline-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M20.52 3.48A11.82 11.82 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.59 5.96L0 24l6.3-1.65a11.88 11.88 0 0 0 5.75 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.46-8.42ZM12.06 21.8h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.87 9.87 0 0 1-1.52-5.25c0-5.45 4.44-9.89 9.91-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.87-9.9 9.87Zm5.43-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.2-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35Z" fill="#000"/></svg>`;
+const WHATSAPP_ICON_SVG = `<svg class="inline-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M20.52 3.48A11.82 11.82 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.59 5.96L0 24l6.3-1.65a11.88 11.88 0 0 0 5.75 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.46-8.42ZM12.06 21.8h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.87 9.87 0 0 1-1.52-5.25c0-5.45 4.44-9.89 9.91-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.87-9.9 9.87Zm5.43-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.2-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35Z" fill="#000"/></svg>`;
 
 const TIKTOK_ICON_SVG = `<svg class="inline-icon" width="10" height="10" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.29 0 .58.04.86.12V9.4a6.33 6.33 0 0 0-.86-.06A6.34 6.34 0 0 0 3.14 15.7a6.34 6.34 0 0 0 10.86 4.43A6.3 6.3 0 0 0 15.82 15.7V8.77a8.18 8.18 0 0 0 4.77 1.52V6.84c-.34 0-.68-.05-1-.15Z" fill="#000"/></svg>`;
 
 function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
   const rawShopName = (settings['shop.name'] || '').trim();
   const shopName = !rawShopName ? 'S.A Grocery Store' : rawShopName;
-  const shopTagline = (settings['shop.tagline'] || '').trim();
+  const shopTagline = (settings['shop.tagline'] || '').trim() || 'Fresh Supermart & General Store';
   const shopPhone1 = (settings['shop.phone'] || '').trim() || '03006583353';
   const shopPhone2 = (settings['shop.whatsapp'] || '').trim();
   const shopAddress = (settings['shop.address'] || '').trim() || 'D.Type GOAL Chowk FSD';
@@ -83,12 +83,13 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
     .join('\n');
 
   const itemsHtml = sale.items
-    .map((item, idx) => {
+    .map((item) => {
       const discountLine =
         BigInt(item.discountPaisa) > 0n
-          ? `<tr><td colspan="4" class="subline" style="padding-left:3.5mm;padding-bottom:0.8mm;">Item Disc: -${escapeHtml(item.discountDisplay)}</td></tr>`
+          ? `<tr><td colspan="4" class="subline">Item Disc: -${escapeHtml(item.discountDisplay)}</td></tr>`
           : '';
-      const qtyDisplay = item.quantityDisplay || String(item.quantity);
+      const unitLabel = item.unitSnapshot || 'pcs';
+      const qtyDisplay = item.quantityDisplay || `${item.quantity} ${unitLabel}`;
       const hasVariantMeta =
         item.sizeSnapshot &&
         item.colorSnapshot &&
@@ -99,13 +100,13 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
         : '';
       return `
         <tr>
-          <td colspan="4" class="item-title">${idx + 1}. ${escapeHtml(item.productNameSnapshot)}${variantLabel}</td>
+          <td colspan="4" class="item-title">${escapeHtml(item.productNameSnapshot)}${variantLabel}</td>
         </tr>
-        <tr class="item-nums-row">
-          <td class="subline" style="padding-left:3.5mm;"></td>
+        <tr>
+          <td class="subline"></td>
           <td class="num">${escapeHtml(qtyDisplay)}</td>
           <td class="num">${escapeHtml(item.unitPriceDisplay)}</td>
-          <td class="num amt-bold">${escapeHtml(item.lineTotalDisplay)}</td>
+          <td class="num"><strong>${escapeHtml(item.lineTotalDisplay)}</strong></td>
         </tr>
         ${discountLine}
       `;
@@ -134,42 +135,34 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: ${paperWidthMm}mm;
-      font-family: 'Lucida Console', 'Courier New', Consolas, monospace;
-      font-size: ${paperWidthMm === 58 ? '7.6pt' : '8.5pt'};
-      font-weight: 700;
-      letter-spacing: -0.02em;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: ${paperWidthMm === 58 ? '10px' : '11.5px'};
       color: #000000;
       background: #ffffff;
-      padding: 2.2mm;
-      line-height: 1.32;
-      -webkit-font-smoothing: none;
-      text-rendering: geometricPrecision;
+      padding: ${paperWidthMm === 58 ? '11px 9px' : '14px 12px'};
+      line-height: ${paperWidthMm === 58 ? '1.35' : '1.38'};
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
     .center { text-align: center; }
     .reprint {
       border: 1.5px dashed #000000;
-      padding: 1mm;
-      margin-bottom: 1.5mm;
+      padding: 3px;
+      margin-bottom: 6px;
       font-weight: 800;
       text-align: center;
     }
     .double-line {
-      border-top: 2.5px double #000000;
-      margin: 1.8mm 0;
+      border-top: 3px double #000000;
+      margin: 8px 0;
     }
     .dashed-line {
-      border-top: 1.5px dashed #000000;
-      margin: 1.6mm 0;
-    }
-    .brand-title-wrap {
-      padding-top: 0.4mm;
-      margin-bottom: 1mm;
+      border-top: 1px dashed #000000;
+      margin: 7px 0;
     }
     .brand-monogram {
       font-family: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
-      font-size: ${paperWidthMm === 58 ? '21pt' : '26pt'};
+      font-size: ${paperWidthMm === 58 ? '27px' : '34px'};
       font-weight: 800;
       letter-spacing: 0.06em;
       line-height: 0.95;
@@ -177,54 +170,46 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
     }
     .brand-store-sub {
       font-family: Georgia, 'Times New Roman', serif;
-      font-size: ${paperWidthMm === 58 ? '9.5pt' : '11.5pt'};
-      font-weight: 800;
+      font-size: ${paperWidthMm === 58 ? '12px' : '15px'};
+      font-weight: 700;
       letter-spacing: 0.16em;
       padding-left: 0.16em;
       text-transform: uppercase;
-      margin-top: 0.5mm;
+      margin-top: 2px;
       color: #000000;
     }
     .brand-custom-name {
       font-family: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
-      font-size: ${paperWidthMm === 58 ? '15pt' : '18pt'};
+      font-size: ${paperWidthMm === 58 ? '19px' : '23px'};
       font-weight: 800;
       letter-spacing: 0.03em;
-      line-height: 1.1;
+      line-height: 1.05;
       color: #000000;
     }
     .brand-swoosh {
       display: block;
-      margin: 0.8mm auto 1.2mm;
-    }
-    .shop-tagline {
-      font-size: ${paperWidthMm === 58 ? '6.8pt' : '7.5pt'};
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      margin-bottom: 0.8mm;
-      color: #000000;
+      margin: 6px auto;
     }
     .address-line {
-      font-size: ${paperWidthMm === 58 ? '7.6pt' : '8.5pt'};
+      font-size: ${paperWidthMm === 58 ? '10.5px' : '11.5px'};
       font-weight: 700;
+      margin-bottom: 4px;
       color: #000000;
-      margin-bottom: 0.8mm;
     }
     .wa-row {
       display: flex;
       justify-content: center;
       align-items: center;
       flex-wrap: wrap;
-      gap: 1.4mm;
-      font-size: ${paperWidthMm === 58 ? '7.8pt' : '8.8pt'};
-      font-weight: 800;
+      gap: 5px;
+      font-size: ${paperWidthMm === 58 ? '10.8px' : '11.8px'};
+      font-weight: 700;
       color: #000000;
     }
     .wa-item {
       display: inline-flex;
       align-items: center;
-      gap: 0.8mm;
+      gap: 5px;
       white-space: nowrap;
     }
     .wa-sep { color: #000000; }
@@ -233,102 +218,119 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
       vertical-align: middle;
       flex-shrink: 0;
     }
-    .muted { font-size: ${paperWidthMm === 58 ? '7pt' : '7.8pt'}; font-weight: 700; color: #000000; }
-    .row { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; font-weight: 700; }
-    .meta-row { font-size: ${paperWidthMm === 58 ? '6.9pt' : '7.7pt'}; line-height: 1.4; }
-    .amt { font-family: 'Lucida Console', 'Courier New', Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .shop-tagline {
+      font-size: ${paperWidthMm === 58 ? '8.8px' : '9.8px'};
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-top: 4px;
+      color: #111111;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+    }
     .items-table { width: 100%; border-collapse: collapse; }
     .items-table th {
-      font-size: ${paperWidthMm === 58 ? '7.2pt' : '8pt'};
-      font-weight: 800;
-      text-transform: uppercase;
-      border-bottom: 1.5px solid #000000;
-      padding-bottom: 1mm;
+      font-weight: 700;
+      border-bottom: 1px dashed #000000;
+      padding-bottom: 4px;
       text-align: left;
-      color: #000000;
     }
     .items-table th.num, .items-table td.num {
       text-align: right;
       white-space: nowrap;
-      font-family: 'Lucida Console', 'Courier New', Consolas, monospace;
-      font-variant-numeric: tabular-nums;
     }
-    .items-table td { padding-top: 0.5mm; vertical-align: top; color: #000000; font-weight: 700; }
-    .item-title { font-weight: 800; font-size: ${paperWidthMm === 58 ? '7.8pt' : '8.7pt'}; padding-top: 1.4mm !important; color: #000000; }
-    .item-nums-row td { padding-bottom: 0.9mm; border-bottom: 0.8px dotted #000000; font-size: ${paperWidthMm === 58 ? '7.5pt' : '8.4pt'}; }
-    .amt-bold { font-weight: 800 !important; }
-    .subline { font-size: ${paperWidthMm === 58 ? '6.8pt' : '7.5pt'}; font-weight: 700; color: #000000; }
+    .items-table td {
+      padding-top: 3px;
+      vertical-align: top;
+    }
+    .item-title {
+      font-weight: 700;
+      padding-top: 6px !important;
+    }
+    .subline {
+      font-size: ${paperWidthMm === 58 ? '9px' : '10px'};
+      color: #222222;
+    }
     .net-box {
-      border: 2px solid #000000;
-      border-radius: 2px;
-      padding: 1.5mm 2mm;
-      margin: 1.8mm 0;
-      font-size: ${paperWidthMm === 58 ? '10.5pt' : '12pt'};
+      border-top: 2px solid #000000;
+      border-bottom: 2px solid #000000;
+      padding: 6px 0;
+      margin: 7px 0;
+      font-size: ${paperWidthMm === 58 ? '13.5px' : '15.5px'};
       font-weight: 800;
-      color: #000000;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
     }
     .total {
-      font-size: ${paperWidthMm === 58 ? '9.5pt' : '10.5pt'};
+      font-size: ${paperWidthMm === 58 ? '11.5px' : '13px'};
       font-weight: 800;
-      color: #000000;
     }
     .urdu-policy {
       font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', 'Segoe UI', Tahoma, Arial, sans-serif;
-      font-size: ${paperWidthMm === 58 ? '9pt' : '10pt'};
+      font-size: ${paperWidthMm === 58 ? '11.5px' : '13px'};
       font-weight: 700;
       direction: rtl;
       unicode-bidi: isolate;
-      margin-bottom: 1mm;
-      color: #000000;
+      margin-bottom: 4px;
+    }
+    .footer-note {
+      font-size: ${paperWidthMm === 58 ? '9px' : '10px'};
+      color: #111111;
     }
     .social-block {
-      margin-top: 1.2mm;
+      margin-top: 4px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 0.5mm;
+      gap: 2px;
     }
     .social-line {
       display: inline-flex;
       align-items: center;
-      gap: 1mm;
-      font-size: ${paperWidthMm === 58 ? '6.8pt' : '7.5pt'};
-      font-weight: 700;
-      color: #000000;
+      gap: 4px;
+      font-size: ${paperWidthMm === 58 ? '9px' : '10px'};
+      color: #111111;
     }
   </style>
 </head>
 <body>
   ${isReprint ? '<div class="reprint">*** REPRINT ***</div>' : ''}
-  <div class="center brand-title-wrap">
+  <div class="center">
     ${
       shopName.toLowerCase() === 's.a grocery store'
         ? `<div class="brand-monogram">S.A</div>
            <div class="brand-store-sub">GROCERY STORE</div>
-           <svg class="brand-swoosh" width="${paperWidthMm === 58 ? 115 : 152}" height="10" viewBox="0 0 180 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+           <svg class="brand-swoosh" width="${paperWidthMm === 58 ? 120 : 160}" height="10" viewBox="0 0 180 14" fill="none" xmlns="http://www.w3.org/2000/svg">
              <path d="M8 9C52 1 112 2 172 10C124 6 62 6 8 9Z" fill="#000"/>
            </svg>`
         : `<div class="brand-custom-name">${escapeHtml(shopName)}</div>
-           <svg class="brand-swoosh" width="${paperWidthMm === 58 ? 115 : 152}" height="10" viewBox="0 0 180 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+           <svg class="brand-swoosh" width="${paperWidthMm === 58 ? 120 : 160}" height="10" viewBox="0 0 180 14" fill="none" xmlns="http://www.w3.org/2000/svg">
              <path d="M8 9C52 1 112 2 172 10C124 6 62 6 8 9Z" fill="#000"/>
            </svg>`
     }
     <div class="address-line">${escapeHtml(fullAddress)}</div>
     ${phonesHtml ? `<div class="wa-row">${phonesHtml}</div>` : ''}
-    ${shopTagline ? `<div class="shop-tagline" style="margin-top:0.8mm;">${escapeHtml(shopTagline)}</div>` : ''}
+    ${shopTagline ? `<div class="shop-tagline">${escapeHtml(shopTagline)}</div>` : ''}
   </div>
+
   <div class="double-line"></div>
 
-  <div class="row meta-row">
+  <div class="row">
     <span>Invoice: <strong>${escapeHtml(sale.invoiceNo)}</strong></span>
     <span>Date: ${escapeHtml(dateStr)}</span>
   </div>
-  <div class="row meta-row">
+  <div class="row">
     <span>Customer: ${escapeHtml(sale.customerName || 'Walk-in')}</span>
     <span>Time: ${escapeHtml(timeStr)}</span>
   </div>
 
   <div class="dashed-line"></div>
+
   <table class="items-table">
     <thead>
       <tr>
@@ -344,34 +346,38 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
   </table>
 
   <div class="dashed-line"></div>
-  <div class="row meta-row"><span>Total Items:</span><span class="amt">${sale.items.length}</span></div>
-  <div class="row"><span>Subtotal:</span><span class="amt">${escapeHtml(sale.subtotalDisplay)}</span></div>
+
+  <div class="row"><span>Subtotal:</span><span>${escapeHtml(sale.subtotalDisplay)}</span></div>
   ${itemDiscRow}
   ${invDiscRow}
 
-  <div class="row net-box">
+  <div class="net-box">
     <span>NET PAYABLE:</span>
-    <span class="amt">${escapeHtml(sale.grandTotalDisplay)}</span>
+    <span>${escapeHtml(sale.grandTotalDisplay)}</span>
   </div>
+
   ${
     payment || BigInt(sale.creditAmountPaisa ?? 0) > 0n || BigInt(sale.advanceAppliedPaisa ?? 0) > 0n
       ? `
-  ${payment ? `<div class="row"><span>Cash Received:</span><span class="amt">${escapeHtml(payment.amountReceivedDisplay)}</span></div>` : ''}
-  ${payment ? `<div class="row"><span>Change Return:</span><span class="amt">${escapeHtml(payment.changeReturnedDisplay)}</span></div>` : ''}
-  ${BigInt(sale.advanceAppliedPaisa ?? 0) > 0n ? `<div class="row"><span>Advance Applied:</span><span class="amt">${escapeHtml(sale.advanceAppliedDisplay)}</span></div>` : ''}
-  ${BigInt(sale.initialRemainingDuePaisa ?? 0) > 0n ? `<div class="row total"><span>CREDIT / UDHAAR DUE:</span><span class="amt">${escapeHtml(sale.initialRemainingDueDisplay)}</span></div>` : ''}
+  ${payment ? `<div class="row"><span>Cash Received:</span><span>${escapeHtml(payment.amountReceivedDisplay)}</span></div>` : ''}
+  ${payment ? `<div class="row"><span>Change Return:</span><span>${escapeHtml(payment.changeReturnedDisplay)}</span></div>` : ''}
+  ${BigInt(sale.advanceAppliedPaisa ?? 0) > 0n ? `<div class="row"><span>Advance Applied:</span><span>${escapeHtml(sale.advanceAppliedDisplay)}</span></div>` : ''}
+  ${BigInt(sale.initialRemainingDuePaisa ?? 0) > 0n ? `<div class="row total"><span>CREDIT / UDHAAR DUE:</span><span>${escapeHtml(sale.initialRemainingDueDisplay)}</span></div>` : ''}
   `
       : ''
   }
 
   <div class="double-line"></div>
+
   <div class="center">
     ${policyText ? `<div class="urdu-policy">${escapeHtml(policyText)}</div>` : ''}
-    <div class="muted">${escapeHtml(footer)}</div>
+    <div class="footer-note">${escapeHtml(footer)}</div>
     ${socialHtml ? `<div class="social-block">${socialHtml}</div>` : ''}
   </div>
+
   <div class="double-line"></div>
-  <div class="center" style="font-size:${paperWidthMm === 58 ? '6.8pt' : '7.4pt'};margin-top:1mm;line-height:1.35;">
+
+  <div class="center" style="font-size:${paperWidthMm === 58 ? '9px' : '10px'};line-height:1.35;">
     <div style="font-weight:700;">Developed by Awais Ghani</div>
     <div style="font-weight:700;">www.codxpy.com</div>
   </div>

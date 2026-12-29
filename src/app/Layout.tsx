@@ -24,7 +24,7 @@ export function Layout({
   onLogout,
   children,
 }: LayoutProps) {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
 
   return (
     <div className="app-shell">

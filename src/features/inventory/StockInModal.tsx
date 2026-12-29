@@ -21,8 +21,6 @@ export function StockInModal({ open, initialVariant, onClose, onSuccess }: Stock
   const [costUnknown, setCostUnknown] = useState(false);
   const [costPkr, setCostPkr] = useState('');
   const [sourceRef, setSourceRef] = useState('');
-  const [expiryDate, setExpiryDate] = useState('');
-  const [batchNo, setBatchNo] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,8 +37,6 @@ export function StockInModal({ open, initialVariant, onClose, onSuccess }: Stock
       setCostUnknown(false);
       setCostPkr('');
       setSourceRef('');
-      setExpiryDate('');
-      setBatchNo('');
       setNotes('');
 
       if (res.ok) {
@@ -120,8 +116,6 @@ export function StockInModal({ open, initialVariant, onClose, onSuccess }: Stock
         costUnknown,
         costPerUnitPkr: costUnknown ? null : costPkr.trim(),
         sourceRef: sourceRef.trim() || undefined,
-        expiryDate: expiryDate.trim() ? new Date(`${expiryDate.trim()}T00:00:00.000Z`).toISOString() : null,
-        batchNo: batchNo.trim() || null,
         notes: notes.trim() || undefined,
       });
 
@@ -226,27 +220,6 @@ export function StockInModal({ open, initialVariant, onClose, onSuccess }: Stock
               />
               Purchase cost unknown (do not store as PKR 0)
             </label>
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <div>
-            <label className="field-label">Expiry Date (optional)</label>
-            <input
-              type="date"
-              className="input"
-              value={expiryDate}
-              onChange={(e) => setExpiryDate(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="field-label">Batch No. (optional)</label>
-            <input
-              className="input"
-              placeholder="e.g. LOT-2026-A"
-              value={batchNo}
-              onChange={(e) => setBatchNo(e.target.value)}
-            />
           </div>
         </div>
 

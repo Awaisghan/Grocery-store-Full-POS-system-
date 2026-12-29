@@ -107,17 +107,25 @@ function buildLabelPrintHtml(payload) {
         ? `<div class="price">${escapeHtml(item.priceDisplay)}</div>`
         : '';
 
+    const hasVariantMeta =
+      item.sizeName &&
+      item.colorName &&
+      item.sizeName !== 'Standard' &&
+      item.colorName !== 'Default';
+    const metaText = hasVariantMeta
+      ? `${item.designCode} · ${item.sizeName} / ${item.colorName}`
+      : item.designCode;
+
     const block = `
       <section class="label">
         <div class="header">
           <div class="product-name">${escapeHtml(item.productName)}</div>
           ${priceHtml}
         </div>
-        <div class="meta">${escapeHtml(item.designCode)} · ${escapeHtml(item.sizeName)} / ${escapeHtml(item.colorName)}</div>
         <div class="barcode-wrap">${safeSvg}</div>
         <div class="footer">
-          <span class="sku">${escapeHtml(item.sku)}</span>
-          <span class="symbology">${escapeHtml(item.symbology)}</span>
+          <span class="sku">${escapeHtml(metaText)}</span>
+          <span class="symbology">${escapeHtml(item.code)}</span>
         </div>
       </section>
     `;
@@ -127,11 +135,12 @@ function buildLabelPrintHtml(payload) {
     }
   }
 
+  const safeHeightMm = Math.max(10, Number((heightMm - 0.5).toFixed(2)));
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>POSHAK Labels (${widthMm}mm x ${heightMm}mm)</title>
+  <title>S.A Grocery Store Labels (${widthMm}mm x ${heightMm}mm)</title>
   <style>
     @page {
       size: ${widthMm}mm ${heightMm}mm;
@@ -144,6 +153,8 @@ function buildLabelPrintHtml(payload) {
     }
     html, body {
       width: ${widthMm}mm;
+      margin: 0;
+      padding: 0;
       font-family: Arial, Helvetica, sans-serif;
       color: #000;
       background: #fff;
@@ -153,11 +164,14 @@ function buildLabelPrintHtml(payload) {
     .label {
       width: ${widthMm}mm;
       height: ${heightMm}mm;
-      padding: 1.5mm 2mm;
+      max-height: ${safeHeightMm}mm;
+      padding: 1.2mm 1.8mm;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       overflow: hidden;
+      page-break-inside: avoid;
+      break-inside: avoid;
       page-break-after: always;
       break-after: page;
     }
@@ -305,7 +319,12 @@ async function printLabels(input, deps) {
     const printOptions = {
       silent: false,
       printBackground: true,
+      landscape: false,
       margins: { marginType: 'none' },
+      pageSize: {
+        width: parsed.widthMm * 1000,
+        height: parsed.heightMm * 1000,
+      },
       ...(requestedPrinter ? { deviceName: requestedPrinter } : {}),
     };
 

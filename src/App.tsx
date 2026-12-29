@@ -24,7 +24,7 @@ export function App() {
   const [licenseChecked, setLicenseChecked] = useState<boolean>(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
+  const [activeModule, setActiveModule] = useState<ModuleId>('pos');
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -149,7 +149,7 @@ export function App() {
     await window.poshak.auth.logout();
     setInfo(null);
     setHealth(null);
-    setActiveModule('dashboard');
+    setActiveModule('pos');
     await refreshAuthAndSystem();
   }, [refreshAuthAndSystem]);
 
@@ -236,13 +236,11 @@ export function App() {
           <ProductsWorkspace
             key={activeModule}
             initialTab={
-              activeModule === 'inventory-expiry'
-                ? 'expiry'
-                : activeModule === 'inventory'
-                  ? 'live-stock'
-                  : activeModule === 'barcodes'
-                    ? 'labels'
-                    : 'products'
+              activeModule === 'inventory'
+                ? 'live-stock'
+                : activeModule === 'barcodes'
+                  ? 'labels'
+                  : 'products'
             }
           />
         ) : normalizedKey === 'purchases' ? (

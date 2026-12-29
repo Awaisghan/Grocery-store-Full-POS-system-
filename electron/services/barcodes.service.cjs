@@ -229,6 +229,8 @@ function serializeVariantSummary(variant) {
     unitLabel: getUnitLabel(variant.unitType || 'PCS'),
     allowDecimalQty: Boolean(variant.allowDecimalQty),
     qtyScale: variant.allowDecimalQty ? 1000 : 1,
+    packSizeBase: variant.packSizeBase !== null && variant.packSizeBase !== undefined ? Number(variant.packSizeBase) : null,
+    packUnitLabel: variant.packUnitLabel ?? null,
     sizeName: variant.size.name,
     sizeCode: variant.size.code,
     colorName: variant.color.name,
@@ -652,7 +654,7 @@ async function lookupBarcode(prisma, input) {
     include: {
       variant: {
         include: {
-          design: { select: { id: true, designCode: true, name: true, brand: true, isActive: true } },
+          design: { select: { id: true, designCode: true, name: true, brand: true, description: true, isActive: true } },
           size: { select: { name: true, code: true } },
           color: { select: { name: true, code: true, hexCode: true } },
         },

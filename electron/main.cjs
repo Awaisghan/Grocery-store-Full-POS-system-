@@ -111,10 +111,10 @@ function configureSecurity(logger) {
 
 function createWindow(logger) {
   const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1100,
-    minHeight: 700,
+    width: 1366,
+    height: 820,
+    minWidth: 960,
+    minHeight: 640,
     title: 'S.A Grocery Store — POS & Inventory',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     backgroundColor: '#f8fafc',

@@ -766,12 +766,40 @@ async function posLookupBarcode(prisma, input) {
     }
   }
 
+  const rawReason = (res.barcode?.reason || '').trim();
+  const boxMatch = /^BOX(?::(\d+))?$/i.exec(rawReason);
+  const isBoxBarcode = Boolean(
+    boxMatch && res.variant.packSizeBase && res.variant.packSizeBase > 0,
+  );
+  const scanQtyBase = isBoxBarcode ? res.variant.packSizeBase : res.variant.qtyScale;
+  let boxPricePaisa = isBoxBarcode && boxMatch?.[1] ? boxMatch[1] : null;
+  if (!boxPricePaisa && res.variant.packSizeBase && res.variant.packSizeBase > 0) {
+    const anyBoxBc = await prisma.barcode.findFirst({
+      where: { variantId: res.variant.id, isActive: true, reason: { startsWith: 'BOX:' } },
+      select: { reason: true },
+    });
+    const m = /^BOX:(\d+)$/i.exec((anyBoxBc?.reason || '').trim());
+    if (m?.[1]) {
+      boxPricePaisa = m[1];
+    } else {
+      const designRow = await prisma.productDesign.findUnique({
+        where: { id: res.variant.designId },
+        select: { description: true },
+      });
+      const pm = /^PACK_PRICE:(\d+)$/i.exec(String(designRow?.description || '').trim());
+      if (pm?.[1]) boxPricePaisa = pm[1];
+    }
+  }
+
   return {
     ...res,
     availableQty,
     unitCostPaisa: firstKnownCost !== null ? firstKnownCost.toString() : null,
     unitCostDisplay: firstKnownCost !== null ? formatPaisaToPkr(firstKnownCost) : 'Unknown',
     nearestExpiryAt: nearestExpiry ? nearestExpiry.toISOString() : null,
+    isBoxBarcode,
+    scanQtyBase,
+    boxPricePaisa,
   };
 }
 

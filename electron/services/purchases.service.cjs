@@ -206,6 +206,38 @@ function serializePurchaseItem(item) {
 }
 
 function serializePurchaseInvoice(inv) {
+  let effectivePaidPaisa = inv.paidPaisa ?? 0n;
+  let effectivePaymentStatus = inv.paymentStatus;
+
+  if (
+    inv.status === 'CONFIRMED' &&
+    (inv.supplierAllocations || inv.advanceApplications || inv.returnCreditAllocs)
+  ) {
+    let settled = 0n;
+    for (const a of inv.supplierAllocations ?? []) {
+      const rev = (a.reversals ?? []).reduce((acc, r) => acc + BigInt(r.reversedPaisa), 0n);
+      settled += BigInt(a.allocatedPaisa) - rev;
+    }
+    for (const app of inv.advanceApplications ?? []) {
+      const rev = (app.reversals ?? []).reduce((acc, r) => acc + BigInt(r.reversedPaisa), 0n);
+      settled += BigInt(app.appliedPaisa) - rev;
+    }
+    for (const ra of inv.returnCreditAllocs ?? []) {
+      const rev = (ra.reversals ?? []).reduce((acc, r) => acc + BigInt(r.reversedPaisa), 0n);
+      settled += BigInt(ra.allocatedPaisa) - rev;
+    }
+    if (settled < 0n) settled = 0n;
+    effectivePaidPaisa = settled;
+    const grand = BigInt(inv.grandTotalPaisa);
+    if (grand > 0n && settled >= grand) {
+      effectivePaymentStatus = 'PAID';
+    } else if (settled > 0n) {
+      effectivePaymentStatus = 'PARTIAL';
+    } else {
+      effectivePaymentStatus = 'UNPAID';
+    }
+  }
+
   return {
     id: inv.id,
     invoiceNo: inv.invoiceNo ?? null,
@@ -222,8 +254,8 @@ function serializePurchaseInvoice(inv) {
     invoiceDiscountDisplay: formatPaisaToPkr(inv.invoiceDiscountPaisa),
     grandTotalPaisa: inv.grandTotalPaisa.toString(),
     grandTotalDisplay: formatPaisaToPkr(inv.grandTotalPaisa),
-    paidPaisa: inv.paidPaisa.toString(),
-    paymentStatus: inv.paymentStatus,
+    paidPaisa: effectivePaidPaisa.toString(),
+    paymentStatus: effectivePaymentStatus,
     notes: inv.notes ?? null,
     voidReason: inv.voidReason ?? null,
     confirmedAt: inv.confirmedAt ? inv.confirmedAt.toISOString() : null,
@@ -967,6 +999,24 @@ async function listPurchaseInvoices(prisma, input = {}) {
     include: {
       supplier: { select: { name: true } },
       _count: { select: { items: true } },
+      supplierAllocations: {
+        select: {
+          allocatedPaisa: true,
+          reversals: { select: { reversedPaisa: true } },
+        },
+      },
+      advanceApplications: {
+        select: {
+          appliedPaisa: true,
+          reversals: { select: { reversedPaisa: true } },
+        },
+      },
+      returnCreditAllocs: {
+        select: {
+          allocatedPaisa: true,
+          reversals: { select: { reversedPaisa: true } },
+        },
+      },
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: limit + 1,

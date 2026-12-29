@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { PurchasesWorkspace } from '../purchases/PurchasesWorkspace';
-import { SuppliersView } from '../suppliers/SuppliersView';
+import { SmartPurchaseTab } from './SmartPurchaseTab';
+import { SuppliersAndBillsTab } from './SuppliersAndBillsTab';
 
 interface PurchasesSuppliersWorkspaceProps {
   initialTab?: 'purchases' | 'suppliers';
@@ -12,25 +12,32 @@ export function PurchasesSuppliersWorkspace({
   const [tab, setTab] = useState<'purchases' | 'suppliers'>(initialTab);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+        ...(tab === 'purchases' ? { flex: '1 1 0', minHeight: 0 } : {}),
+      }}
+    >
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button
           type="button"
           className={`btn ${tab === 'purchases' ? 'btn-primary' : ''}`}
           onClick={() => setTab('purchases')}
         >
-          Purchase Invoices (Khareedari)
+          New Purchase (Khareedari)
         </button>
         <button
           type="button"
           className={`btn ${tab === 'suppliers' ? 'btn-primary' : ''}`}
           onClick={() => setTab('suppliers')}
         >
-          Suppliers &amp; Payables
+          Suppliers &amp; Bills (Hisaab)
         </button>
       </div>
 
-      {tab === 'purchases' ? <PurchasesWorkspace /> : <SuppliersView />}
+      {tab === 'purchases' ? <SmartPurchaseTab /> : <SuppliersAndBillsTab />}
     </div>
   );
 }
