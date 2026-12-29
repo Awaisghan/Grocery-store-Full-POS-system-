@@ -895,6 +895,9 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
       if (andPrint) {
         await printReceiptForSale(completedSale.id, false);
       }
+      window.setTimeout(() => {
+        barcodeInputRef.current?.focus();
+      }, 60);
     } finally {
       setCheckingOut(false);
     }
