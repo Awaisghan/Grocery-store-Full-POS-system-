@@ -2772,6 +2772,7 @@ export interface PoshakBridge {
       heightMm: number;
       showPrice: boolean;
       printerName?: string;
+      silent?: boolean;
       items: PrintLabelItemPayload[];
     }) => Promise<IpcResult<PrintLabelsResult>>;
   };

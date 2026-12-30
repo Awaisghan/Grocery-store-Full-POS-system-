@@ -637,6 +637,8 @@ async function runReceiptPrintJob({ html, docNo, paperWidthMm, isReprint, reques
     const printOptions = {
       silent: false,
       printBackground: true,
+      scaleFactor: 100,
+      dpi: { horizontal: 203, vertical: 203 },
       margins: { marginType: 'none' },
       ...(requestedPrinter ? { deviceName: requestedPrinter } : {}),
     };

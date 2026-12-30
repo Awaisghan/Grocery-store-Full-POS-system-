@@ -37,6 +37,7 @@ export function LabelPrintModal({ open, target, onClose }: LabelPrintModalProps)
   const [widthMm, setWidthMm] = useState(38);
   const [heightMm, setHeightMm] = useState(25);
   const [showPrice, setShowPrice] = useState(true);
+  const [directPrint, setDirectPrint] = useState(true);
   const [copies, setCopies] = useState(1);
   const [printerName, setPrinterName] = useState('');
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
@@ -123,6 +124,7 @@ export function LabelPrintModal({ open, target, onClose }: LabelPrintModalProps)
         heightMm,
         showPrice,
         printerName: printerName || undefined,
+        silent: Boolean(directPrint && printerName),
         items: [
           {
             code: target.code,
@@ -304,7 +306,7 @@ export function LabelPrintModal({ open, target, onClose }: LabelPrintModalProps)
               </select>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', gap: 6, paddingBottom: 4 }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
                 <input
                   type="checkbox"
@@ -312,6 +314,15 @@ export function LabelPrintModal({ open, target, onClose }: LabelPrintModalProps)
                   onChange={(e) => setShowPrice(e.target.checked)}
                 />
                 Show PKR selling price on label
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12.5, color: '#14532d', fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={directPrint}
+                  disabled={!printerName}
+                  onChange={(e) => setDirectPrint(e.target.checked)}
+                />
+                Direct Thermal Print (skip dialog — exact {widthMm}×{heightMm}mm)
               </label>
             </div>
           </div>

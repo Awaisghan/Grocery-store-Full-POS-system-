@@ -81,6 +81,7 @@ const printLabelsSchema = z.object({
   heightMm: z.number().int().min(15).max(120),
   showPrice: z.boolean().default(true),
   printerName: z.string().trim().max(150).optional(),
+  silent: z.boolean().optional().default(false),
   items: z.array(labelItemSchema).min(1, 'Select at least one label to print').max(50),
 });
 
@@ -186,8 +187,8 @@ function buildLabelPrintHtml(payload) {
       gap: 1.5mm;
     }
     .product-name {
-      font-size: 7.5pt;
-      font-weight: 700;
+      font-size: 8pt;
+      font-weight: 800;
       line-height: 1.1;
       white-space: nowrap;
       overflow: hidden;
@@ -195,8 +196,8 @@ function buildLabelPrintHtml(payload) {
       flex: 1;
     }
     .price {
-      font-size: 7.5pt;
-      font-weight: 700;
+      font-size: 8pt;
+      font-weight: 800;
       white-space: nowrap;
     }
     .meta {
@@ -212,13 +213,14 @@ function buildLabelPrintHtml(payload) {
       align-items: center;
       justify-content: center;
       min-height: 0;
-      padding: 0.5mm 0;
+      width: 100%;
+      padding: 0.4mm 0;
     }
     .barcode-wrap svg {
+      width: 100%;
+      height: 100%;
       max-width: 100%;
       max-height: 100%;
-      width: auto;
-      height: auto;
       display: block;
     }
     .footer {
@@ -317,9 +319,11 @@ async function printLabels(input, deps) {
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 
     const printOptions = {
-      silent: false,
+      silent: Boolean(parsed.silent && requestedPrinter),
       printBackground: true,
       landscape: false,
+      scaleFactor: 100,
+      dpi: { horizontal: 203, vertical: 203 },
       margins: { marginType: 'none' },
       pageSize: {
         width: parsed.widthMm * 1000,
