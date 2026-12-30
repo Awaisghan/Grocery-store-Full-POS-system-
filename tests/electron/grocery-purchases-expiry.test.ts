@@ -8,11 +8,16 @@ const require = createRequire(import.meta.url);
 const { initDatabase, closeDatabase } = require('../../electron/db/client.cjs');
 const { seedDefaultSettings } = require('../../electron/db/seed.cjs');
 const { listCategories } = require('../../electron/services/catalog.service.cjs');
-const { createGroceryProduct } = require('../../electron/services/grocery-products.service.cjs');
+const {
+  createGroceryProduct,
+  getGroceryProductHistory,
+  updateGroceryProduct,
+} = require('../../electron/services/grocery-products.service.cjs');
 const { createSupplier } = require('../../electron/services/suppliers.service.cjs');
 const {
   createPurchaseDraft,
   confirmPurchaseInvoice,
+  listPurchaseInvoices,
 } = require('../../electron/services/purchases.service.cjs');
 const { listExpiryAlerts, receiveStock } = require('../../electron/services/inventory.service.cjs');
 const { createSale } = require('../../electron/services/sales.service.cjs');
@@ -157,5 +162,78 @@ describe('Phase 4 — Carton/Bori Purchase Conversion, Decimal KG FIFO & Expiry 
     expect(saleRes.sale.grandTotalPaisa).toBe('20000');
     expect(saleRes.sale.knownCogsPaisa).toBe('18750');
     expect(saleRes.sale.items[0].quantityDisplay).toBe('1.25 kg');
+  });
+
+  it('supports empty/populated product sale & purchase history, negative stock POS sales, auto-offset on purchase, and product-name bill search', async () => {
+    const prisma = await setupDb();
+    const cats = await listCategories(prisma);
+    const snacksCat = cats.find((c: { code: string }) => c.code === 'SNK') ?? cats[0];
+
+    const cola = await createGroceryProduct(
+      prisma,
+      {
+        name: 'Pepsi 1.5L',
+        categoryId: snacksCat.id,
+        unitType: 'PCS',
+        sellingPricePkr: '220',
+        initialCostPkr: '190',
+        initialStockInput: '0',
+      },
+      ACTOR,
+    );
+
+    // 1. Empty history must succeed cleanly without error
+    const emptyHist = await getGroceryProductHistory(prisma, { id: cola.id });
+    expect(emptyHist.product.availableQty).toBe(0);
+    expect(emptyHist.purchases).toHaveLength(0);
+    expect(emptyHist.sales).toHaveLength(0);
+
+    // 2. Negative stock sale on POS (sell 2 pcs at 0 stock -> stock becomes -2)
+    await createSale(
+      prisma,
+      {
+        allowNegativeStock: true,
+        amountReceivedPkr: '440',
+        items: [{ variantId: cola.id, quantity: 2 }],
+      },
+      ACTOR,
+    );
+    const afterSaleHist = await getGroceryProductHistory(prisma, { id: cola.id });
+    expect(afterSaleHist.product.availableQty).toBe(-2);
+    expect(afterSaleHist.product.availableQtyDisplay).toBe('-2 pcs');
+    expect(afterSaleHist.sales).toHaveLength(1);
+    expect(afterSaleHist.totalSoldQty).toBe(2);
+
+    // 3. Editing name of a negative-stock product keeps -2 intact without validation error
+    const renamed = await updateGroceryProduct(
+      prisma,
+      { id: cola.id, name: 'Pepsi 1.5L Chilled', stockInput: '-2' },
+      ACTOR,
+    );
+    expect(renamed.name).toBe('Pepsi 1.5L Chilled');
+    expect(renamed.availableQty).toBe(-2);
+
+    // 4. Next purchase of 10 pcs automatically offsets -2 -> net stock = 8 pcs
+    const supplier = await createSupplier(prisma, { name: 'Pepsi Agency' }, ACTOR);
+    const draft = await createPurchaseDraft(
+      prisma,
+      {
+        supplierId: supplier.id,
+        items: [{ variantId: cola.id, quantity: 10, unitCostPkr: '190' }],
+      },
+      ACTOR,
+    );
+    await confirmPurchaseInvoice(prisma, { id: draft.id }, ACTOR);
+
+    const afterPurchaseHist = await getGroceryProductHistory(prisma, { id: cola.id });
+    expect(afterPurchaseHist.product.availableQty).toBe(8);
+    expect(afterPurchaseHist.purchases).toHaveLength(1);
+    expect(afterPurchaseHist.sales).toHaveLength(1);
+    expect(afterPurchaseHist.totalPurchasedQty).toBe(10);
+
+    // 5. Purchase bill search by product name finds the bill
+    const foundBills = await listPurchaseInvoices(prisma, { search: 'Chilled' });
+    expect(foundBills.items).toHaveLength(1);
+    expect(foundBills.items[0].supplierName).toBe('Pepsi Agency');
   });
 });

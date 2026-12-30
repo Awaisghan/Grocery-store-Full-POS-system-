@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Barcode, Edit3, Plus, Search, Trash2 } from 'lucide-react';
+import { Barcode, Edit3, History, Plus, Search, Trash2 } from 'lucide-react';
 import { CurrencyInput } from '../../components/ui/CurrencyInput';
 import { Modal } from '../../components/ui/Modal';
+import { ProductHistoryModal } from './ProductHistoryModal';
 import { formatPaisaPlain, tryParsePkrToPaisa } from '../../utils/currencyInput';
 import { formatQtyNumber } from '../../utils/quantityInput';
 import type {
@@ -41,6 +42,7 @@ export function GroceryProductsTab() {
   const [categoryFilter, setCategoryFilter] = useState('');
   const [unitFilter, setUnitFilter] = useState<'' | GroceryUnitType>('');
   const [onlyQuickTap, setOnlyQuickTap] = useState(false);
+  const [onlyLowStock, setOnlyLowStock] = useState(false);
   const [includeInactive, setIncludeInactive] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,6 +61,7 @@ export function GroceryProductsTab() {
   const [initialStockInput, setInitialStockInput] = useState('');
   const [initialCostPkr, setInitialCostPkr] = useState('');
   const [barcodeViewTarget, setBarcodeViewTarget] = useState<GroceryProductItem | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<GroceryProductItem | null>(null);
   const [barcodeViewFilter, setBarcodeViewFilter] = useState('');
   const [popupScanCode, setPopupScanCode] = useState('');
   const [popupScanLabel, setPopupScanLabel] = useState('');
@@ -145,7 +148,7 @@ export function GroceryProductsTab() {
     setPackSizeInput('');
     setPackUnitLabel('Box');
     setIsActive(true);
-    setInitialStockInput('1');
+    setInitialStockInput('');
     setInitialCostPkr('');
     setScanInput('');
     setBoxScanInput('');
@@ -257,16 +260,24 @@ export function GroceryProductsTab() {
     }
   }, [editingCell, inlineSaving]);
 
+  const visibleProducts = onlyLowStock
+    ? products.filter((p) => {
+        const avail = p.availableQty ?? 0;
+        const thresh = (p.lowStockThreshold ?? 2) * (p.qtyScale || 1);
+        return avail <= thresh;
+      })
+    : products;
+
   // Excel-style keyboard navigation: F2 Add Product, ↑↓←→ move cells, Enter edits / opens Barcodes popup
   useEffect(() => {
-    if (modalOpen || barcodeViewTarget) return;
+    if (modalOpen || barcodeViewTarget || historyTarget) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F2') {
         e.preventDefault();
         openCreateModal();
         return;
       }
-      if (editingCell || products.length === 0) return;
+      if (editingCell || visibleProducts.length === 0) return;
 
       const targetTag = (e.target as HTMLElement | null)?.tagName;
       const isTypingInInput = targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT';
@@ -275,9 +286,9 @@ export function GroceryProductsTab() {
         e.preventDefault();
         if (isTypingInInput) (e.target as HTMLElement).blur();
         setSelectedRowIdx((prev) => {
-          const next = Math.min(products.length - 1, prev + 1);
+          const next = Math.min(visibleProducts.length - 1, prev + 1);
           rowRefs.current[next]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-          if (next >= products.length - 3 && nextCursor && !loadingMore) {
+          if (next >= visibleProducts.length - 3 && nextCursor && !loadingMore) {
             void loadProducts(nextCursor, true);
           }
           return next;
@@ -298,7 +309,7 @@ export function GroceryProductsTab() {
         setSelectedColIdx((prev) => Math.max(0, prev - 1));
       } else if (e.key === 'Enter' && !isTypingInInput) {
         e.preventDefault();
-        const activeProduct = products[selectedRowIdx];
+        const activeProduct = visibleProducts[selectedRowIdx];
         if (activeProduct) {
           startInlineEditCell(activeProduct, selectedColIdx);
         }
@@ -310,6 +321,8 @@ export function GroceryProductsTab() {
   }, [
     modalOpen,
     barcodeViewTarget,
+    historyTarget,
+    onlyLowStock,
     editingCell,
     products,
     selectedRowIdx,
@@ -572,6 +585,15 @@ export function GroceryProductsTab() {
             ))}
           </select>
 
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: onlyLowStock ? '#b91c1c' : '#334155' }}>
+            <input
+              type="checkbox"
+              checked={onlyLowStock}
+              onChange={(e) => setOnlyLowStock(e.target.checked)}
+            />
+            Low / 0 / Minus Stock Only
+          </label>
+
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
             <input
               type="checkbox"
@@ -607,7 +629,7 @@ export function GroceryProductsTab() {
               <thead>
                 <tr>
                   <th style={{ background: '#cbd5e1', color: '#0f172a', textAlign: 'center', width: 42 }}>#</th>
-                  <th style={{ background: '#e0f2fe', color: '#0369a1', textAlign: 'left', width: 96 }}>Item #</th>
+                  <th style={{ background: '#e0f2fe', color: '#0369a1', textAlign: 'left', width: 96 }}>Item No</th>
                   <th style={{ background: '#f1f5f9', color: '#0f172a', textAlign: 'left' }}>Product Name</th>
                   <th style={{ background: '#f1f5f9', color: '#334155', textAlign: 'center', width: 64 }}>Unit</th>
                   <th style={{ background: '#fef3c7', color: '#92400e', textAlign: 'right', width: 86 }}>Cost</th>
@@ -615,11 +637,11 @@ export function GroceryProductsTab() {
                   <th style={{ background: '#dcfce7', color: '#15803d', textAlign: 'right', width: 84 }}>Margin</th>
                   <th style={{ background: '#ccfbf1', color: '#0f766e', textAlign: 'right', width: 92 }}>Stock</th>
                   <th style={{ background: '#f1f5f9', color: '#0f172a', textAlign: 'center', width: 136 }}>Barcodes</th>
-                  <th style={{ background: '#f1f5f9', color: '#0f172a', textAlign: 'center', width: 88 }}>Edit</th>
+                  <th style={{ background: '#f1f5f9', color: '#0f172a', textAlign: 'center', width: 146 }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {products.map((p, idx) => {
+                {visibleProducts.map((p, idx) => {
                   const avail = p.availableQty ?? 0;
                   const marginPaisa = p.unitMarginPaisa ? BigInt(p.unitMarginPaisa) : null;
                   const isRowSelected = idx === selectedRowIdx;
@@ -874,20 +896,35 @@ export function GroceryProductsTab() {
                         }}
                         style={{ textAlign: 'center', whiteSpace: 'nowrap', ...activeCellStyle(5) }}
                       >
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          style={{ padding: '2px 10px', fontSize: 11.5 }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedRowIdx(idx);
-                            setSelectedColIdx(5);
-                            openEditModal(p);
-                          }}
-                        >
-                          <Edit3 size={12} />
-                          Edit
-                        </button>
+                        <div style={{ display: 'inline-flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ padding: '2px 8px', fontSize: 11.5 }}
+                            title="View Sale & Purchase History"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setHistoryTarget(p);
+                            }}
+                          >
+                            <History size={12} />
+                            History
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            style={{ padding: '2px 9px', fontSize: 11.5 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedRowIdx(idx);
+                              setSelectedColIdx(5);
+                              openEditModal(p);
+                            }}
+                          >
+                            <Edit3 size={12} />
+                            Edit
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -933,7 +970,7 @@ export function GroceryProductsTab() {
           >
             <div>
               <label className="field-label" style={{ color: '#0369a1', fontWeight: 700 }}>
-                Item # (Optional)
+                Item No (Auto: 1, 2, 3...)
               </label>
               <input
                 type="text"
@@ -941,7 +978,7 @@ export function GroceryProductsTab() {
                 style={{ fontWeight: 700, borderColor: '#bae6fd', background: '#ffffff' }}
                 value={itemCode}
                 onChange={(e) => setItemCode(e.target.value)}
-                placeholder="Auto (e.g. 267)"
+                placeholder="Auto (1, 2, 3...)"
               />
             </div>
             <div>
@@ -1494,6 +1531,11 @@ export function GroceryProductsTab() {
           );
         })()}
       </Modal>
+      <ProductHistoryModal
+        open={Boolean(historyTarget)}
+        product={historyTarget}
+        onClose={() => setHistoryTarget(null)}
+      />
     </div>
   );
 }

@@ -192,6 +192,35 @@ async function createBatchWithMovement(tx, params) {
     },
   });
 
+  // If this is real incoming stock (not a shortfall bridge) and the product had negative stock (-1, -2...),
+  // automatically offset the negative balance so (-2 + 10 = 8)!
+  if (params.sourceRef !== 'NEGATIVE_STOCK_SHORTFALL' && params.quantity > 0) {
+    const variantRow = await tx.productVariant.findUnique({
+      where: { id: params.variantId },
+      select: { designId: true, allowDecimalQty: true, design: { select: { season: true } } },
+    });
+    const negMatch = /^NEG_STOCK:(\d+)$/i.exec(String(variantRow?.design?.season || '').trim());
+    const negShortfall = negMatch?.[1] ? Number(negMatch[1]) : 0;
+    if (variantRow && Number.isInteger(negShortfall) && negShortfall > 0) {
+      const offset = Math.min(params.quantity, negShortfall);
+      const remainingNeg = negShortfall - offset;
+      await tx.productDesign.update({
+        where: { id: variantRow.designId },
+        data: { season: remainingNeg > 0 ? `NEG_STOCK:${remainingNeg}` : null },
+      });
+      await consumeStockFifo(tx, {
+        variantId: params.variantId,
+        quantity: offset,
+        qtyScale: variantRow.allowDecimalQty ? 1000 : 1,
+        movementType: 'STOCK_ADJUSTMENT_OUT',
+        reason: 'Auto-offset previous negative stock balance',
+        referenceType: 'NEGATIVE_STOCK_OFFSET',
+        referenceId: batch.id,
+        actor,
+      });
+    }
+  }
+
   return { batch, movement };
 }
 
@@ -665,6 +694,8 @@ async function listInventory(prisma, input = {}) {
       pd."name" AS "designName",
       pd."brand" AS "brand",
       pd."description" AS "designDescription",
+      pd."fabric" AS "designFabric",
+      pd."season" AS "designSeason",
       so."name" AS "sizeName",
       so."code" AS "sizeCode",
       co."name" AS "colorName",
@@ -705,18 +736,23 @@ async function listInventory(prisma, input = {}) {
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
 
   const items = pageRows.map((r) => {
-    const availableQty = Number(r.availableQty ?? 0);
+    const rawAvailableQty = Number(r.availableQty ?? 0);
+    const negMatch = /^NEG_STOCK:(\d+)$/i.exec(String(r.designSeason || '').trim());
+    const negShortfall = negMatch?.[1] ? Number(negMatch[1]) : 0;
+    const availableQty = rawAvailableQty - (Number.isInteger(negShortfall) && negShortfall > 0 ? negShortfall : 0);
     const effectiveThreshold = Number(r.effectiveThreshold ?? globalThreshold);
     const unitType = r.unitType || 'PCS';
     const allowDecimalQty = Boolean(r.allowDecimalQty);
     const qtyScale = allowDecimalQty ? 1000 : 1;
     const knownCostValuePaisa = BigInt(r.knownCostValuePaisa ?? 0);
     const unknownCostUnits = Number(r.unknownCostUnits ?? 0);
-    const knownQty = Math.max(0, availableQty - unknownCostUnits);
+    const knownQty = Math.max(0, rawAvailableQty - unknownCostUnits);
+    const defCostMatch = /^DEFAULT_COST:(\d+)$/i.exec(String(r.designFabric || '').trim());
+    const defCostPaisa = defCostMatch?.[1] ? BigInt(defCostMatch[1]) : null;
     const unitCostPaisa =
       knownQty > 0
         ? (knownCostValuePaisa * BigInt(qtyScale) + BigInt(knownQty) / 2n) / BigInt(knownQty)
-        : null;
+        : defCostPaisa;
     const toIsoSafe = (val) => {
       if (val === null || val === undefined || val === '') return null;
       if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val.toISOString();

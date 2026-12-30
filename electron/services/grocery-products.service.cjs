@@ -104,14 +104,74 @@ async function allocateGroceryCode(tx) {
   await tx.$executeRawUnsafe(
     'INSERT OR IGNORE INTO "DocumentSequence" ("name", "nextValue") VALUES (\'GROCERY_PRODUCT\', 0);',
   );
-  const rows = await tx.$queryRawUnsafe(
-    'UPDATE "DocumentSequence" SET "nextValue" = "nextValue" + 1 WHERE "name" = \'GROCERY_PRODUCT\' RETURNING "nextValue";',
-  );
-  const seq = Number(rows?.[0]?.nextValue ?? 0);
-  if (!Number.isInteger(seq) || seq < 1) {
-    throw new AppError('INTERNAL_ERROR', 'Failed to allocate product code.');
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const rows = await tx.$queryRawUnsafe(
+      'UPDATE "DocumentSequence" SET "nextValue" = "nextValue" + 1 WHERE "name" = \'GROCERY_PRODUCT\' RETURNING "nextValue";',
+    );
+    const seq = Number(rows?.[0]?.nextValue ?? 0);
+    if (!Number.isInteger(seq) || seq < 1) {
+      throw new AppError('INTERNAL_ERROR', 'Failed to allocate product code.');
+    }
+    const candidate = String(seq);
+    const existing = await tx.productDesign.findUnique({
+      where: { designCode: candidate },
+      select: { id: true },
+    });
+    if (!existing) {
+      return candidate;
+    }
   }
-  return `GRC-${String(seq).padStart(4, '0')}`;
+  throw new AppError('INTERNAL_ERROR', 'Failed to allocate a unique sequential item number.');
+}
+
+/**
+ * One-time safe migration for legacy GRC-XXXX auto codes -> plain sequential numbers (1, 2, 3...).
+ * Preserves any manually entered codes and never affects sales, stock, or barcodes.
+ */
+async function renumberLegacyGroceryCodes(prisma) {
+  const allDesigns = await prisma.productDesign.findMany({
+    select: { id: true, designCode: true, createdAt: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  const legacy = allDesigns.filter((d) => /^GRC-\d+$/i.test(d.designCode));
+  if (legacy.length === 0) return { updated: 0 };
+
+  const usedNumbers = new Set();
+  let maxNum = 0;
+  for (const d of allDesigns) {
+    if (/^\d+$/.test(d.designCode)) {
+      const n = Number(d.designCode);
+      if (Number.isSafeInteger(n) && n > 0) {
+        usedNumbers.add(n);
+        if (n > maxNum) maxNum = n;
+      }
+    }
+  }
+
+  let nextNum = 1;
+  await prisma.$transaction(async (tx) => {
+    for (const row of legacy) {
+      while (usedNumbers.has(nextNum)) {
+        nextNum += 1;
+      }
+      await tx.productDesign.update({
+        where: { id: row.id },
+        data: { designCode: String(nextNum) },
+      });
+      usedNumbers.add(nextNum);
+      if (nextNum > maxNum) maxNum = nextNum;
+      nextNum += 1;
+    }
+    await tx.$executeRawUnsafe(
+      'INSERT OR IGNORE INTO "DocumentSequence" ("name", "nextValue") VALUES (\'GROCERY_PRODUCT\', 0);',
+    );
+    await tx.$executeRawUnsafe(
+      'UPDATE "DocumentSequence" SET "nextValue" = MAX("nextValue", ?) WHERE "name" = \'GROCERY_PRODUCT\';',
+      maxNum,
+    );
+  });
+
+  return { updated: legacy.length };
 }
 
 function serializeGroceryProduct(row) {
@@ -144,10 +204,17 @@ function serializeGroceryProduct(row) {
       knownCostSum += BigInt(b.remainingQty) * BigInt(b.costPerUnitPaisa);
     }
   }
+  const negStockMatch = /^NEG_STOCK:(\d+)$/i.exec(String(row.design?.season || '').trim());
+  const negShortfall = negStockMatch?.[1] ? Number(negStockMatch[1]) : 0;
+  const effectiveAvailableQty =
+    availableQty - (Number.isInteger(negShortfall) && negShortfall > 0 ? negShortfall : 0);
+
+  const defaultCostMatch = /^DEFAULT_COST:(\d+)$/i.exec(String(row.design?.fabric || '').trim());
+  const defaultCostPaisa = defaultCostMatch?.[1] ? BigInt(defaultCostMatch[1]) : null;
   const unitCostPaisa =
     knownQty > 0
       ? (knownCostSum + BigInt(knownQty) / 2n) / BigInt(knownQty)
-      : lastKnownCostPaisa;
+      : (lastKnownCostPaisa ?? defaultCostPaisa);
   const unitMarginPaisa =
     unitCostPaisa !== null ? BigInt(row.sellingPricePaisa) - unitCostPaisa : null;
 
@@ -170,8 +237,8 @@ function serializeGroceryProduct(row) {
     qtyScale,
     sellingPricePaisa: row.sellingPricePaisa.toString(),
     sellingPricePkr: formatPaisaToPkr(row.sellingPricePaisa),
-    availableQty,
-    availableQtyDisplay: formatQtyDisplay(availableQty, qtyScale, unitMeta.unitType),
+    availableQty: effectiveAvailableQty,
+    availableQtyDisplay: formatQtyDisplay(effectiveAvailableQty, qtyScale, unitMeta.unitType),
     unitCostPaisa: unitCostPaisa !== null ? unitCostPaisa.toString() : null,
     unitCostDisplay: unitCostPaisa !== null ? formatPaisaToPkr(unitCostPaisa) : '—',
     unitMarginPaisa: unitMarginPaisa !== null ? unitMarginPaisa.toString() : null,
@@ -346,16 +413,17 @@ async function createGroceryProduct(prisma, input, actor) {
   let initialCostPaisa = null;
   let initialExpiry = null;
 
+  if (parsed.initialCostPkr && parsed.initialCostPkr.trim() !== '') {
+    initialCostPaisa = parsePkrToPaisa(parsed.initialCostPkr, { allowNegative: false });
+    initialCostStatus = 'KNOWN';
+  }
+
   if (parsed.initialStockInput && parsed.initialStockInput.trim() !== '') {
     const trimmedStock = parsed.initialStockInput.trim();
     initialStockBase =
       trimmedStock === '0' || trimmedStock === '0.0' || trimmedStock === '0.00'
         ? 0
         : parseQtyInputToBase(trimmedStock, unitMeta.qtyScale);
-    if (parsed.initialCostPkr && parsed.initialCostPkr.trim() !== '') {
-      initialCostPaisa = parsePkrToPaisa(parsed.initialCostPkr, { allowNegative: false });
-      initialCostStatus = 'KNOWN';
-    }
     if (parsed.initialExpiryDate && parsed.initialExpiryDate.trim() !== '') {
       const d = new Date(parsed.initialExpiryDate);
       if (Number.isNaN(d.getTime())) {
@@ -440,6 +508,7 @@ async function createGroceryProduct(prisma, input, actor) {
           name: parsed.name,
           brand: parsed.brand?.trim() || null,
           categoryId: category.id,
+          fabric: initialCostPaisa !== null ? `DEFAULT_COST:${initialCostPaisa.toString()}` : null,
           description: packPriceDesc,
           isActive: true,
         },
@@ -704,6 +773,10 @@ async function updateGroceryProduct(prisma, input, actor) {
           : null;
 
       if (parsedNewCostPaisa !== null) {
+        await tx.productDesign.update({
+          where: { id: existing.designId },
+          data: { fabric: `DEFAULT_COST:${parsedNewCostPaisa.toString()}` },
+        });
         await tx.stockBatch.updateMany({
           where: { variantId: existing.id, remainingQty: { gt: 0 } },
           data: {
@@ -715,49 +788,97 @@ async function updateGroceryProduct(prisma, input, actor) {
 
       if (parsed.stockInput !== undefined && parsed.stockInput !== null && parsed.stockInput.trim() !== '') {
         const trimmedStock = parsed.stockInput.trim();
-        const targetStockBase =
-          trimmedStock === '0' || trimmedStock === '0.0' || trimmedStock === '0.00'
-            ? 0
-            : parseQtyInputToBase(trimmedStock, targetUnitMeta.qtyScale);
-        const currentBatches = await tx.stockBatch.findMany({
-          where: { variantId: existing.id, remainingQty: { gt: 0 } },
-          select: { remainingQty: true, costStatus: true, costPerUnitPaisa: true },
-        });
+        let targetStockBase;
+        if (trimmedStock === '0' || trimmedStock === '0.0' || trimmedStock === '0.00') {
+          targetStockBase = 0;
+        } else if (trimmedStock.startsWith('-')) {
+          const absRaw = trimmedStock.slice(1).trim();
+          targetStockBase =
+            absRaw === '0' || absRaw === '0.0' || absRaw === '0.00'
+              ? 0
+              : -parseQtyInputToBase(absRaw, targetUnitMeta.qtyScale);
+        } else {
+          targetStockBase = parseQtyInputToBase(trimmedStock, targetUnitMeta.qtyScale);
+        }
+
+        const [currentBatches, freshDesign] = await Promise.all([
+          tx.stockBatch.findMany({
+            where: { variantId: existing.id, remainingQty: { gt: 0 } },
+            select: { remainingQty: true, costStatus: true, costPerUnitPaisa: true },
+          }),
+          tx.productDesign.findUnique({
+            where: { id: existing.designId },
+            select: { season: true, fabric: true },
+          }),
+        ]);
         const currentAvail = currentBatches.reduce((sum, b) => sum + b.remainingQty, 0);
-        const delta = targetStockBase - currentAvail;
-        const editActor = {
-          actorId: actor?.actorId ?? 'owner',
-          actorName: actor?.actorName ?? 'Shop Owner',
-        };
-        if (delta > 0) {
-          const fallbackCost =
-            parsedNewCostPaisa ??
-            currentBatches.find((b) => b.costStatus === 'KNOWN' && b.costPerUnitPaisa !== null)
-              ?.costPerUnitPaisa ??
-            null;
-          await createBatchWithMovement(tx, {
-            variantId: existing.id,
-            sourceType: 'ADJUSTMENT_IN',
-            movementType: 'STOCK_ADJUSTMENT_IN',
-            quantity: delta,
-            costStatus: fallbackCost !== null ? 'KNOWN' : 'UNKNOWN',
-            costPerUnitPaisa: fallbackCost,
-            reason: 'Stock updated from Edit Product',
-            sourceRef: 'PRODUCT_EDIT',
-            referenceType: 'PRODUCT_EDIT',
-            referenceId: existing.id,
-            actor: editActor,
-          });
-        } else if (delta < 0) {
-          await consumeStockFifo(tx, {
-            variantId: existing.id,
-            quantity: Math.abs(delta),
-            movementType: 'STOCK_ADJUSTMENT_OUT',
-            reason: 'Stock reduced from Edit Product',
-            referenceType: 'PRODUCT_EDIT',
-            referenceId: existing.id,
-            actor: editActor,
-          });
+        const prevNegMatch = /^NEG_STOCK:(\d+)$/i.exec(String(freshDesign?.season || '').trim());
+        const prevNeg = prevNegMatch?.[1] ? Number(prevNegMatch[1]) : 0;
+        const effectiveCurrentAvail =
+          currentAvail - (Number.isInteger(prevNeg) && prevNeg > 0 ? prevNeg : 0);
+
+        if (targetStockBase !== effectiveCurrentAvail) {
+          const editActor = {
+            actorId: actor?.actorId ?? 'owner',
+            actorName: actor?.actorName ?? 'Shop Owner',
+          };
+          if (targetStockBase >= 0) {
+            if (prevNeg > 0) {
+              await tx.productDesign.update({
+                where: { id: existing.designId },
+                data: { season: null },
+              });
+            }
+            const delta = targetStockBase - currentAvail;
+            if (delta > 0) {
+              const defCostMatch = /^DEFAULT_COST:(\d+)$/i.exec(String(freshDesign?.fabric || '').trim());
+              const defCostPaisa = defCostMatch?.[1] ? BigInt(defCostMatch[1]) : null;
+              const fallbackCost =
+                parsedNewCostPaisa ??
+                currentBatches.find((b) => b.costStatus === 'KNOWN' && b.costPerUnitPaisa !== null)
+                  ?.costPerUnitPaisa ??
+                defCostPaisa;
+              await createBatchWithMovement(tx, {
+                variantId: existing.id,
+                sourceType: 'ADJUSTMENT_IN',
+                movementType: 'STOCK_ADJUSTMENT_IN',
+                quantity: delta,
+                costStatus: fallbackCost !== null ? 'KNOWN' : 'UNKNOWN',
+                costPerUnitPaisa: fallbackCost,
+                reason: 'Stock updated from Edit Product',
+                sourceRef: 'PRODUCT_EDIT',
+                referenceType: 'PRODUCT_EDIT',
+                referenceId: existing.id,
+                actor: editActor,
+              });
+            } else if (delta < 0) {
+              await consumeStockFifo(tx, {
+                variantId: existing.id,
+                quantity: Math.abs(delta),
+                movementType: 'STOCK_ADJUSTMENT_OUT',
+                reason: 'Stock reduced from Edit Product',
+                referenceType: 'PRODUCT_EDIT',
+                referenceId: existing.id,
+                actor: editActor,
+              });
+            }
+          } else {
+            if (currentAvail > 0) {
+              await consumeStockFifo(tx, {
+                variantId: existing.id,
+                quantity: currentAvail,
+                movementType: 'STOCK_ADJUSTMENT_OUT',
+                reason: 'Stock reduced below zero from Edit Product',
+                referenceType: 'PRODUCT_EDIT',
+                referenceId: existing.id,
+                actor: editActor,
+              });
+            }
+            await tx.productDesign.update({
+              where: { id: existing.designId },
+              data: { season: `NEG_STOCK:${Math.abs(targetStockBase)}` },
+            });
+          }
         }
       }
 
@@ -854,10 +975,122 @@ async function updateGroceryProduct(prisma, input, actor) {
   return serializeGroceryProduct(full);
 }
 
+const productHistorySchema = z.object({
+  id: z.string().trim().min(1),
+  limit: z.number().int().min(1).max(100).optional().default(50),
+});
+
+async function getGroceryProductHistory(prisma, input) {
+  const parsed = productHistorySchema.parse(input);
+  const variant = await prisma.productVariant.findUnique({
+    where: { id: parsed.id },
+    include: PRODUCT_INCLUDE,
+  });
+  if (!variant) {
+    throw new AppError('NOT_FOUND', 'Product was not found.');
+  }
+  const product = serializeGroceryProduct(variant);
+
+  const [purchaseRows, saleRows] = await Promise.all([
+    prisma.purchaseInvoiceItem.findMany({
+      where: { variantId: variant.id },
+      include: {
+        purchaseInvoice: {
+          select: {
+            id: true,
+            invoiceNo: true,
+            supplierInvoiceNo: true,
+            invoiceDate: true,
+            status: true,
+            supplier: { select: { id: true, name: true } },
+          },
+        },
+      },
+      orderBy: [{ purchaseInvoice: { invoiceDate: 'desc' } }, { id: 'desc' }],
+      take: parsed.limit,
+    }),
+    prisma.saleItem.findMany({
+      where: { variantId: variant.id },
+      include: {
+        sale: {
+          select: {
+            id: true,
+            invoiceNo: true,
+            soldAt: true,
+            status: true,
+            customer: { select: { id: true, name: true } },
+          },
+        },
+      },
+      orderBy: [{ sale: { soldAt: 'desc' } }, { id: 'desc' }],
+      take: parsed.limit,
+    }),
+  ]);
+
+  let totalPurchasedQty = 0;
+  const purchases = purchaseRows.map((r) => {
+    const scale = r.qtyScale === 1000 ? 1000 : product.qtyScale;
+    if (r.purchaseInvoice.status === 'CONFIRMED') {
+      totalPurchasedQty += r.quantity;
+    }
+    return {
+      id: r.id,
+      invoiceId: r.purchaseInvoice.id,
+      invoiceNo: r.purchaseInvoice.invoiceNo ?? 'DRAFT',
+      supplierInvoiceNo: r.purchaseInvoice.supplierInvoiceNo ?? null,
+      invoiceDate: r.purchaseInvoice.invoiceDate.toISOString(),
+      status: r.purchaseInvoice.status,
+      supplierName: r.purchaseInvoice.supplier?.name ?? 'Unknown Supplier',
+      quantity: r.quantity,
+      quantityDisplay: formatQtyDisplay(r.quantity, scale, product.unitType),
+      unitCostPaisa: r.unitCostPaisa.toString(),
+      unitCostDisplay: formatPaisaToPkr(r.unitCostPaisa),
+      lineTotalPaisa: r.lineTotalPaisa.toString(),
+      lineTotalDisplay: formatPaisaToPkr(r.lineTotalPaisa),
+      packCount: r.packCount ?? null,
+      packUnitLabel: r.packUnitLabel ?? null,
+    };
+  });
+
+  let totalSoldQty = 0;
+  const sales = saleRows.map((r) => {
+    const scale = r.qtyScale === 1000 ? 1000 : product.qtyScale;
+    if (r.sale.status === 'COMPLETED') {
+      totalSoldQty += r.quantity;
+    }
+    return {
+      id: r.id,
+      saleId: r.sale.id,
+      invoiceNo: r.sale.invoiceNo,
+      soldAt: r.sale.soldAt.toISOString(),
+      status: r.sale.status,
+      customerName: r.sale.customer?.name ?? 'Walk-in',
+      quantity: r.quantity,
+      quantityDisplay: formatQtyDisplay(r.quantity, scale, product.unitType),
+      unitPricePaisa: r.unitPricePaisa.toString(),
+      unitPriceDisplay: formatPaisaToPkr(r.unitPricePaisa),
+      lineTotalPaisa: r.lineTotalPaisa.toString(),
+      lineTotalDisplay: formatPaisaToPkr(r.lineTotalPaisa),
+    };
+  });
+
+  return {
+    product,
+    totalPurchasedQty,
+    totalPurchasedQtyDisplay: formatQtyDisplay(totalPurchasedQty, product.qtyScale, product.unitType),
+    totalSoldQty,
+    totalSoldQtyDisplay: formatQtyDisplay(totalSoldQty, product.qtyScale, product.unitType),
+    purchases,
+    sales,
+  };
+}
+
 module.exports = {
   listGroceryProducts,
   createGroceryProduct,
   updateGroceryProduct,
+  getGroceryProductHistory,
+  renumberLegacyGroceryCodes,
   ensureDefaultGroceryAttributes,
   detectSupplierSymbology,
 };

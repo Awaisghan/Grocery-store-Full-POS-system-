@@ -15,6 +15,7 @@ const { lookupBarcode } = require('./barcodes.service.cjs');
 const {
   requireActor,
   runStockTxWithRetry,
+  createBatchWithMovement,
   consumeStockFifo,
 } = require('./inventory.service.cjs');
 const { allocateInvoiceDiscountDeterministically } = require('./purchases.service.cjs');
@@ -262,6 +263,7 @@ const createSaleSchema = z.object({
   invoiceDiscountPkr: z.string().trim().max(40).optional(),
   amountReceivedPkr: z.string().trim().min(1, 'Cash received amount is required').max(40),
   notes: z.string().trim().max(300).nullable().optional(),
+  allowNegativeStock: z.boolean().optional().default(false),
   items: z.array(saleItemInputSchema).min(1, 'Cart cannot be empty'),
 });
 
@@ -330,7 +332,7 @@ async function createSale(prisma, input, actor) {
         const variants = await tx.productVariant.findMany({
           where: { id: { in: variantIds } },
           include: {
-            design: { select: { name: true, designCode: true, brand: true, isActive: true } },
+            design: { select: { id: true, name: true, designCode: true, brand: true, fabric: true, season: true, isActive: true } },
             size: { select: { name: true } },
             color: { select: { name: true } },
           },
@@ -516,6 +518,46 @@ async function createSale(prisma, input, actor) {
         for (const line of preparedLines) {
           const allocatedInvDiscount = discountAllocMap.get(line.id) ?? 0n;
           const finalLineNetPaisa = line.lineTotalPaisa - allocatedInvDiscount;
+
+          if (parsed.allowNegativeStock) {
+            const availAgg = await tx.stockBatch.aggregate({
+              where: { variantId: line.variantId, remainingQty: { gt: 0 } },
+              _sum: { remainingQty: true },
+            });
+            const currentAvail = Number(availAgg._sum.remainingQty ?? 0);
+            if (line.quantity > currentAvail) {
+              const shortfall = line.quantity - currentAvail;
+              const vObj = variantMap.get(line.variantId);
+              const defCostMatch = /^DEFAULT_COST:(\d+)$/i.exec(String(vObj?.design?.fabric || '').trim());
+              const defCostPaisa = defCostMatch?.[1] ? BigInt(defCostMatch[1]) : null;
+              await createBatchWithMovement(tx, {
+                variantId: line.variantId,
+                sourceType: 'ADJUSTMENT_IN',
+                movementType: 'STOCK_ADJUSTMENT_IN',
+                quantity: shortfall,
+                costStatus: defCostPaisa !== null ? 'KNOWN' : 'UNKNOWN',
+                costPerUnitPaisa: defCostPaisa,
+                reason: `Negative stock sale shortfall (${invoiceNo})`,
+                sourceRef: 'NEGATIVE_STOCK_SHORTFALL',
+                referenceType: 'SALE',
+                referenceId: saleId,
+                actor: validActor,
+              });
+              if (vObj?.design?.id) {
+                const freshDesign = await tx.productDesign.findUnique({
+                  where: { id: vObj.design.id },
+                  select: { season: true },
+                });
+                const prevNegMatch = /^NEG_STOCK:(\d+)$/i.exec(String(freshDesign?.season || '').trim());
+                const prevNeg = prevNegMatch?.[1] ? Number(prevNegMatch[1]) : 0;
+                const nextNeg = (Number.isInteger(prevNeg) && prevNeg > 0 ? prevNeg : 0) + shortfall;
+                await tx.productDesign.update({
+                  where: { id: vObj.design.id },
+                  data: { season: `NEG_STOCK:${nextNeg}` },
+                });
+              }
+            }
+          }
 
           const fifo = await consumeStockFifo(tx, {
             variantId: line.variantId,
@@ -764,6 +806,20 @@ async function posLookupBarcode(prisma, input) {
     if (b.expiryDate && (!nearestExpiry || b.expiryDate < nearestExpiry)) {
       nearestExpiry = b.expiryDate;
     }
+  }
+
+  const designMeta = await prisma.productDesign.findUnique({
+    where: { id: res.variant.designId },
+    select: { fabric: true, season: true },
+  });
+  const negMatch = /^NEG_STOCK:(\d+)$/i.exec(String(designMeta?.season || '').trim());
+  const negShortfall = negMatch?.[1] ? Number(negMatch[1]) : 0;
+  if (Number.isInteger(negShortfall) && negShortfall > 0) {
+    availableQty -= negShortfall;
+  }
+  if (firstKnownCost === null) {
+    const defCostMatch = /^DEFAULT_COST:(\d+)$/i.exec(String(designMeta?.fabric || '').trim());
+    if (defCostMatch?.[1]) firstKnownCost = BigInt(defCostMatch[1]);
   }
 
   const rawReason = (res.barcode?.reason || '').trim();

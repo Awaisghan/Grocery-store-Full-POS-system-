@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('poshak', {
     list: (query) => ipcRenderer.invoke('poshak:grocery-products:list', query),
     create: (payload) => ipcRenderer.invoke('poshak:grocery-products:create', payload),
     update: (payload) => ipcRenderer.invoke('poshak:grocery-products:update', payload),
+    history: (query) => ipcRenderer.invoke('poshak:grocery-products:history', query),
   },
   barcodes: {
     list: (query) => ipcRenderer.invoke('poshak:barcodes:list', query),

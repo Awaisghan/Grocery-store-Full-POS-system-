@@ -2708,6 +2708,46 @@ export interface PoshakBridge {
       addBarcodes?: Array<string | { code: string; label?: string | null }>;
       deactivateBarcodeIds?: string[];
     }) => Promise<IpcResult<GroceryProductItem>>;
+    history: (query: { id: string; limit?: number }) => Promise<
+      IpcResult<{
+        product: GroceryProductItem;
+        totalPurchasedQty: number;
+        totalPurchasedQtyDisplay: string;
+        totalSoldQty: number;
+        totalSoldQtyDisplay: string;
+        purchases: Array<{
+          id: string;
+          invoiceId: string;
+          invoiceNo: string;
+          supplierInvoiceNo: string | null;
+          invoiceDate: string;
+          status: string;
+          supplierName: string;
+          quantity: number;
+          quantityDisplay: string;
+          unitCostPaisa: string;
+          unitCostDisplay: string;
+          lineTotalPaisa: string;
+          lineTotalDisplay: string;
+          packCount: number | null;
+          packUnitLabel: string | null;
+        }>;
+        sales: Array<{
+          id: string;
+          saleId: string;
+          invoiceNo: string;
+          soldAt: string;
+          status: string;
+          customerName: string;
+          quantity: number;
+          quantityDisplay: string;
+          unitPricePaisa: string;
+          unitPriceDisplay: string;
+          lineTotalPaisa: string;
+          lineTotalDisplay: string;
+        }>;
+      }>
+    >;
   };
   variants: {
     list: (query?: {
@@ -3113,6 +3153,7 @@ export interface PoshakBridge {
       invoiceDiscountPkr?: string;
       amountReceivedPkr: string;
       notes?: string | null;
+      allowNegativeStock?: boolean;
       items: Array<{
         variantId: string;
         quantity: number;

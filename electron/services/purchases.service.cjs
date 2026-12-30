@@ -978,6 +978,20 @@ async function listPurchaseInvoices(prisma, input = {}) {
             { invoiceNo: { contains: parsed.search } },
             { supplierInvoiceNo: { contains: parsed.search } },
             { supplier: { name: { contains: parsed.search } } },
+            {
+              items: {
+                some: {
+                  variant: {
+                    design: {
+                      OR: [
+                        { name: { contains: parsed.search } },
+                        { designCode: { contains: parsed.search } },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
           ],
         }
       : {}),

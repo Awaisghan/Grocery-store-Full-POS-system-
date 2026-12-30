@@ -6,6 +6,7 @@ const { createLogger } = require('./utils/logger.cjs');
 const { registerAllIpc } = require('./ipc/index.cjs');
 const { initDatabase, closeDatabase } = require('./db/client.cjs');
 const { seedDefaultSettings } = require('./db/seed.cjs');
+const { renumberLegacyGroceryCodes } = require('./services/grocery-products.service.cjs');
 const { recoverInterruptedRestore } = require('./db/backup.cjs');
 const { sessionStore } = require('./services/session.service.cjs');
 
@@ -232,6 +233,7 @@ if (gotSingleInstanceLock) {
         logger,
       });
       await seedDefaultSettings(prisma);
+      await renumberLegacyGroceryCodes(prisma);
 
       configureSecurity(logger);
       registerAllIpc({

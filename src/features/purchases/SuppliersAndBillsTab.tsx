@@ -335,7 +335,7 @@ export function SuppliersAndBillsTab() {
               style={{ paddingLeft: 30, paddingTop: 5, paddingBottom: 5, fontSize: 12.5 }}
               value={billSearch}
               onChange={(e) => setBillSearch(e.target.value)}
-              placeholder="Search bill # or supplier..."
+              placeholder="Search bill #, supplier, or product name..."
             />
           </div>
         </div>

@@ -938,7 +938,7 @@ export function SmartPurchaseTab({ onPurchaseSaved }: SmartPurchaseTabProps) {
             <thead>
               <tr>
                 <th style={{ textAlign: 'center', width: 34 }}>#</th>
-                <th style={{ width: 76 }}>Item #</th>
+                <th style={{ width: 76 }}>Item No</th>
                 <th>Item Name</th>
                 <th style={{ width: 174, textAlign: 'center' }}>Qty / Unit</th>
                 <th style={{ width: 96, textAlign: 'right', background: '#92400e' }}>Cost Rate</th>

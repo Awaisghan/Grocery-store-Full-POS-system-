@@ -39,6 +39,7 @@ const createSaleSchema = z
     invoiceDiscountPkr: z.string().trim().max(40).optional(),
     amountReceivedPkr: z.string().trim().min(1).max(40),
     notes: z.string().trim().max(300).nullable().optional(),
+    allowNegativeStock: z.boolean().optional(),
     items: z
       .array(
         z

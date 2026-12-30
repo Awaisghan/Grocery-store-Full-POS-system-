@@ -134,12 +134,12 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      width: ${paperWidthMm === 58 ? '48mm' : '72mm'};
+      width: ${paperWidthMm === 58 ? '48mm' : '70mm'};
       font-family: Arial, Helvetica, sans-serif;
       font-size: ${paperWidthMm === 58 ? '9.5px' : '11px'};
       color: #000000;
       background: #ffffff;
-      padding: ${paperWidthMm === 58 ? '6px 4px' : '10px 6px'};
+      padding: ${paperWidthMm === 58 ? '6px 4px' : '8px 4px'};
       line-height: ${paperWidthMm === 58 ? '1.35' : '1.38'};
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;

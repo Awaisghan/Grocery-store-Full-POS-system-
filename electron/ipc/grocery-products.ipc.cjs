@@ -4,6 +4,7 @@ const {
   listGroceryProducts,
   createGroceryProduct,
   updateGroceryProduct,
+  getGroceryProductHistory,
 } = require('../services/grocery-products.service.cjs');
 
 function getSessionActor(sessionStore) {
@@ -31,6 +32,11 @@ function registerGroceryProductsIpc({ registerIpc, sessionStore }) {
   registerIpc('poshak:grocery-products:update', {}, async (input) => {
     const { prisma } = getDatabase();
     return updateGroceryProduct(prisma, input, getSessionActor(sessionStore));
+  });
+
+  registerIpc('poshak:grocery-products:history', {}, async (input) => {
+    const { prisma } = getDatabase();
+    return getGroceryProductHistory(prisma, input);
   });
 }
 
