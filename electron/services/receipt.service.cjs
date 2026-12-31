@@ -84,10 +84,6 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
 
   const itemsHtml = sale.items
     .map((item) => {
-      const discountLine =
-        BigInt(item.discountPaisa) > 0n
-          ? `<tr><td colspan="4" class="subline">Item Disc: -${escapeHtml(item.discountDisplay)}</td></tr>`
-          : '';
       const unitLabel = item.unitSnapshot || 'pcs';
       const qtyDisplay = item.quantityDisplay || `${item.quantity} ${unitLabel}`;
       const hasVariantMeta =
@@ -108,7 +104,6 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
           <td class="num">${escapeHtml(item.unitPriceDisplay)}</td>
           <td class="num"><strong>${escapeHtml(item.lineTotalDisplay)}</strong></td>
         </tr>
-        ${discountLine}
       `;
     })
     .join('\n');
@@ -131,13 +126,10 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
           .join('\n')
       : '';
 
-  const itemDiscRow =
-    BigInt(sale.itemDiscountTotalPaisa) > 0n
-      ? `<div class="row"><span>Item Discount:</span><span>-${escapeHtml(sale.itemDiscountTotalDisplay)}</span></div>`
-      : '';
+  const invDiscPaisa = BigInt(sale.invoiceDiscountPaisa ?? 0);
   const invDiscRow =
-    BigInt(sale.invoiceDiscountPaisa) > 0n
-      ? `<div class="row"><span>${returnedParts.length > 0 ? 'Return / Discount:' : 'Invoice Discount:'}</span><span>-${escapeHtml(sale.invoiceDiscountDisplay)}</span></div>`
+    invDiscPaisa > 0n
+      ? `<div class="row"><span>${returnedParts.length > 0 ? 'Return / Discount:' : 'Bill Discount:'}</span><span>-${escapeHtml(sale.invoiceDiscountDisplay)}</span></div>`
       : '';
 
   return `<!DOCTYPE html>
@@ -367,7 +359,6 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
   <div class="dashed-line"></div>
 
   <div class="row"><span>Subtotal:</span><span>${escapeHtml(sale.subtotalDisplay)}</span></div>
-  ${itemDiscRow}
   ${invDiscRow}
 
   <div class="net-box">
