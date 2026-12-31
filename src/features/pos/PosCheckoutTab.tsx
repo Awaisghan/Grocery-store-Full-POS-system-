@@ -58,7 +58,8 @@ interface CartItem {
   packSizeBase?: number | null;
   packUnitLabel?: string | null;
   boxPricePaisa?: bigint | null;
-  saleUnitMode?: 'UNIT' | 'PACK' | 'HALF_DOZEN';
+  saleUnitMode?: 'UNIT' | 'PACK' | 'HALF_PACK';
+  isReturn?: boolean;
 }
 
 interface WeightEntryTarget {
@@ -137,6 +138,18 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
   const cellInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const searchItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const cashEnterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const f8HoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const f8HoldFiredRef = useRef(false);
+  const [f8Holding, setF8Holding] = useState(false);
+  const latestCheckoutRef = useRef<{
+    checkout: (andPrint: boolean, overrideAmountReceivedPkr?: string) => Promise<void>;
+    payableAfterAdvance: bigint;
+    canCheckout: boolean;
+  }>({
+    checkout: async () => {},
+    payableAfterAdvance: 0n,
+    canCheckout: false,
+  });
 
   const [highlightedSearchIdx, setHighlightedSearchIdx] = useState(0);
   const searchNavigatedRef = useRef(false);
@@ -146,6 +159,8 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
   const [extPriceDrafts, setExtPriceDrafts] = useState<Record<string, string>>({});
   const [packRateDrafts, setPackRateDrafts] = useState<Record<string, string>>({});
   const [cashEnterArmed, setCashEnterArmed] = useState(false);
+  const [notFoundQuery, setNotFoundQuery] = useState<string | null>(null);
+  const notFoundOkRef = useRef<HTMLButtonElement | null>(null);
 
   // Quick Add Product (F2) modal right on POS Counter
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -459,12 +474,16 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
         return;
       }
       if (res.data.status !== 'FOUND_ACTIVE' || !res.data.variant) {
+        if (res.data.status === 'UNKNOWN_BARCODE') {
+          setNotFoundQuery(code);
+          setSearch('');
+          setSearchResults([]);
+          return;
+        }
         const msg =
-          res.data.status === 'UNKNOWN_BARCODE'
-            ? `Unknown barcode "${code}". Cannot add to cart.`
-            : res.data.status === 'BARCODE_DEACTIVATED'
-              ? `Barcode "${code}" is deactivated${res.data.barcode?.replacedByCode ? ` (replaced by ${res.data.barcode.replacedByCode})` : ''}.`
-              : `Product for barcode "${code}" is archived.`;
+          res.data.status === 'BARCODE_DEACTIVATED'
+            ? `Barcode "${code}" is deactivated${res.data.barcode?.replacedByCode ? ` (replaced by ${res.data.barcode.replacedByCode})` : ''}.`
+            : `Product for barcode "${code}" is archived.`;
         setError(msg);
         return;
       }
@@ -668,7 +687,7 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
       return;
     }
 
-    setError(`No in-stock item found for "${raw}". Press F2 to quickly add a new item.`);
+    setNotFoundQuery(raw);
   };
 
   const handleQuickAddSubmit = async (e: React.FormEvent) => {
@@ -731,7 +750,7 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
 
   // Safe global USB HID scanner listener (automatically ignores inputs/modals)
   useBarcodeScanner({
-    enabled: !checkingOut,
+    enabled: !checkingOut && !notFoundQuery,
     onScan: (code) => {
       void handleBarcodeScan(code);
     },
@@ -739,6 +758,7 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
 
   const totals = useMemo(() => {
     let subtotal = 0n;
+    let returnCreditTotal = 0n;
     let itemDiscounts = 0n;
     let totalKnownCost = 0n;
     let hasUnknownCost = false;
@@ -747,6 +767,10 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
         ? (tryParsePkrToPaisa(c.soldPricePkr) ?? c.unitPricePaisa)
         : c.unitPricePaisa;
       const gross = computeScaledAmountPaisa(c.quantity, effectivePrice, c.qtyScale);
+      if (c.isReturn) {
+        returnCreditTotal += gross;
+        continue;
+      }
       const disc = tryParsePkrToPaisa(c.discountPkr) ?? 0n;
       subtotal += gross > disc ? gross - disc : 0n;
       itemDiscounts += disc;
@@ -757,8 +781,9 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
       }
     }
     const invDisc = tryParsePkrToPaisa(invoiceDiscountPkr) ?? 0n;
-    const grandTotal = subtotal > invDisc ? subtotal - invDisc : 0n;
-    const totalMargin = grandTotal - totalKnownCost;
+    const totalDeductions = invDisc + returnCreditTotal;
+    const grandTotal = subtotal > totalDeductions ? subtotal - totalDeductions : 0n;
+    const totalMargin = subtotal - invDisc - totalKnownCost;
     const advApplied = selectedCustomerId ? (tryParsePkrToPaisa(advanceAppliedPkr) ?? 0n) : 0n;
     const payableAfterAdvance = grandTotal > advApplied ? grandTotal - advApplied : 0n;
     const received = tryParsePkrToPaisa(amountReceivedPkr);
@@ -770,6 +795,7 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
         : 0n;
     return {
       subtotal,
+      returnCreditTotal,
       itemDiscounts,
       invDisc,
       grandTotal,
@@ -804,7 +830,7 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
     }
   };
 
-  const handleCheckout = async (andPrint: boolean) => {
+  const handleCheckout = async (andPrint: boolean, overrideAmountReceivedPkr?: string) => {
     if (!window.poshak || checkingOut) return;
     setError(null);
     setPrintMessage(null);
@@ -835,7 +861,9 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
       return;
     }
 
-    const cashInputRaw = isCreditSale && amountReceivedPkr.trim() === '' ? '0' : amountReceivedPkr;
+    const effectiveAmountReceived = overrideAmountReceivedPkr ?? amountReceivedPkr;
+    const cashInputRaw =
+      isCreditSale && effectiveAmountReceived.trim() === '' ? '0' : effectiveAmountReceived;
     const cashCheck = validatePkrInput(cashInputRaw, { required: true });
     if (!cashCheck.valid) {
       setError(`Cash received: ${cashCheck.error}`);
@@ -856,6 +884,21 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
       return;
     }
 
+    const saleCartItems = cart.filter((c) => !c.isReturn);
+    const returnCartItems = cart.filter((c) => c.isReturn);
+    if (saleCartItems.length === 0) {
+      setError(
+        'Kam az kam 1 naya item bill mein add karein (exchange/adjustment ke liye), ya pure cash refund ke liye neeche Return button use karein.',
+      );
+      return;
+    }
+    if (totals.returnCreditTotal + totals.invDisc > totals.subtotal) {
+      setError(
+        `Returned item ki qeemat (${formatPaisaToDisplay(totals.returnCreditTotal)}) naye items ke total (${formatPaisaToDisplay(totals.subtotal)}) se zyada hai. Mazeed item add karein ya Return button use karein.`,
+      );
+      return;
+    }
+
     setCheckingOut(true);
     try {
       const res = await window.poshak.sales.create({
@@ -869,7 +912,22 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
         invoiceDiscountPkr: invDiscCheck.normalizedForIpc ?? undefined,
         amountReceivedPkr: cashCheck.normalizedForIpc!,
         notes: notes.trim() || null,
-        items: cart.map((c) => {
+        returnItems:
+          returnCartItems.length > 0
+            ? returnCartItems.map((c) => {
+                const parsedSold = allowPriceOverride ? tryParsePkrToPaisa(c.soldPricePkr) : null;
+                const isOverridden =
+                  allowPriceOverride && parsedSold !== null && parsedSold !== c.unitPricePaisa;
+                return {
+                  variantId: c.variantId,
+                  quantity: c.quantity,
+                  unitPriceOverridePkr: isOverridden
+                    ? (validatePkrInput(c.soldPricePkr, { required: true }).normalizedForIpc ?? undefined)
+                    : undefined,
+                };
+              })
+            : undefined,
+        items: saleCartItems.map((c) => {
           const parsedSold = allowPriceOverride ? tryParsePkrToPaisa(c.soldPricePkr) : null;
           const isOverridden =
             allowPriceOverride && parsedSold !== null && parsedSold !== c.unitPricePaisa;
@@ -1028,16 +1086,99 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
     }
   }, [cart.length]);
 
-  // Cleanup cash double-Enter timer on unmount
+  // Cleanup timers on unmount
   useEffect(() => {
     return () => {
       if (cashEnterTimerRef.current) clearTimeout(cashEnterTimerRef.current);
+      if (f8HoldTimerRef.current) clearTimeout(f8HoldTimerRef.current);
     };
   }, []);
+
+  // Keep latest checkout handler & payable total in a ref so Hold-F8 timer never sees stale state
+  useEffect(() => {
+    latestCheckoutRef.current = {
+      checkout: handleCheckout,
+      payableAfterAdvance: totals.payableAfterAdvance,
+      canCheckout: cart.length > 0 && !checkingOut && !weightTarget,
+    };
+  });
+
+  const startF8Hold = useCallback(() => {
+    if (!latestCheckoutRef.current.canCheckout) return;
+    if (f8HoldTimerRef.current) return;
+    f8HoldFiredRef.current = false;
+    setF8Holding(true);
+    f8HoldTimerRef.current = setTimeout(() => {
+      f8HoldTimerRef.current = null;
+      f8HoldFiredRef.current = true;
+      setF8Holding(false);
+      if (!latestCheckoutRef.current.canCheckout) return;
+      const exactPkr = paisaToEditablePkr(latestCheckoutRef.current.payableAfterAdvance);
+      setAmountReceivedPkr(exactPkr);
+      void latestCheckoutRef.current.checkout(true, exactPkr);
+    }, 600);
+  }, []);
+
+  const releaseF8Hold = useCallback((runQuickTapIfNotHeld: boolean) => {
+    setF8Holding(false);
+    if (f8HoldTimerRef.current) {
+      clearTimeout(f8HoldTimerRef.current);
+      f8HoldTimerRef.current = null;
+      if (runQuickTapIfNotHeld && !f8HoldFiredRef.current && latestCheckoutRef.current.canCheckout) {
+        void latestCheckoutRef.current.checkout(true);
+      }
+    }
+    f8HoldFiredRef.current = false;
+  }, []);
+
+  const dismissNotFoundAndFocusSearch = useCallback(() => {
+    setNotFoundQuery(null);
+    setSearch('');
+    setSearchResults([]);
+    window.setTimeout(() => {
+      barcodeInputRef.current?.focus();
+    }, 30);
+  }, []);
+
+  const openQuickAddFromNotFound = useCallback(() => {
+    const missing = (notFoundQuery ?? '').trim();
+    setNotFoundQuery(null);
+    setSearch('');
+    setSearchResults([]);
+    setQaError(null);
+    if (missing) {
+      if (/^[A-Za-z0-9_-]{4,}$/.test(missing) && /\d/.test(missing)) {
+        setQaBarcode(missing);
+        setQaName('');
+      } else {
+        setQaName(missing);
+        setQaBarcode('');
+      }
+    }
+    setQuickAddOpen(true);
+  }, [notFoundQuery]);
+
+  useEffect(() => {
+    if (!notFoundQuery) return;
+    const t = window.setTimeout(() => {
+      notFoundOkRef.current?.focus();
+    }, 30);
+    return () => window.clearTimeout(t);
+  }, [notFoundQuery]);
 
   // Keyboard shortcuts: F2 Quick Add Item, F3 Manual Qty, F4 Park Bill, F8 Confirm & Print, F9 Barcode Focus, F12 Cash Received
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (notFoundQuery) {
+        if (e.key === 'F2') {
+          e.preventDefault();
+          openQuickAddFromNotFound();
+        } else if (e.key === 'Enter' || e.key === 'Escape') {
+          e.preventDefault();
+          dismissNotFoundAndFocusSearch();
+        }
+        return;
+      }
       if (e.key === 'F2' && !checkingOut && !weightTarget) {
         e.preventDefault();
         setQaError(null);
@@ -1086,7 +1227,8 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
         void handleParkCurrentBill();
       } else if (e.key === 'F8' && cart.length > 0 && !checkingOut && !weightTarget) {
         e.preventDefault();
-        void handleCheckout(true);
+        if (e.repeat) return;
+        startF8Hold();
       } else if (e.key === 'F9') {
         e.preventDefault();
         barcodeInputRef.current?.focus();
@@ -1122,10 +1264,19 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
         }
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'F8') {
+        e.preventDefault();
+        releaseF8Hold(true);
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cart, selectedVariantId, allowPriceOverride, checkingOut, weightTarget, quickAddOpen, heldModalOpen, handleParkCurrentBill, focusTableCell]);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [cart, selectedVariantId, allowPriceOverride, checkingOut, weightTarget, quickAddOpen, heldModalOpen, notFoundQuery, handleParkCurrentBill, focusTableCell, dismissNotFoundAndFocusSearch, openQuickAddFromNotFound, startF8Hold, releaseF8Hold]);
 
   const handleConfirmWeightEntry = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -1561,7 +1712,7 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                   <th style={{ textAlign: 'right', width: 74, background: '#92400e' }}>Cost</th>
                   <th style={{ width: 78 }}>Item No</th>
                   <th>Item Name</th>
-                  <th style={{ width: 178, textAlign: 'center' }}>Qty / Unit</th>
+                  <th style={{ width: 196, textAlign: 'center' }}>Qty / Unit</th>
                   <th style={{ width: 78, textAlign: 'right', background: '#1e40af' }}>Retail</th>
                   <th style={{ textAlign: 'right', width: 88, background: '#0f172a' }}>Ext Price</th>
                   <th style={{ textAlign: 'right', width: 82, background: '#0f766e' }}>Avail</th>
@@ -1590,11 +1741,12 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
 
                   const hasPack = Boolean(c.packSizeBase && c.packSizeBase > 1);
                   const packSize = c.packSizeBase && c.packSizeBase > 1 ? c.packSizeBase : 1;
-                  const isDozenPack =
-                    hasPack && packSize === 12 && (c.packUnitLabel || '').toLowerCase() === 'dozen';
-                  const isHalfDozenMode = isDozenPack && c.saleUnitMode === 'HALF_DOZEN';
+                  const halfPackSize =
+                    hasPack && packSize >= 2 && packSize % 2 === 0 ? packSize / 2 : null;
+                  const isHalfPackMode = Boolean(halfPackSize) && c.saleUnitMode === 'HALF_PACK';
                   const isPackMode = hasPack && c.saleUnitMode === 'PACK';
-                  const activeUnitMult = isHalfDozenMode ? 6 : isPackMode ? packSize : 1;
+                  const activeUnitMult =
+                    isHalfPackMode && halfPackSize ? halfPackSize : isPackMode ? packSize : 1;
                   const displayQtyNum =
                     activeUnitMult > 1
                       ? Math.max(1, Math.round(c.quantity / activeUnitMult))
@@ -1645,92 +1797,280 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                       </td>
                       <td
                         style={
-                          isJustRescanned
+                          c.isReturn
                             ? {
-                                background: '#dbeafe',
-                                boxShadow: 'inset 4px 0 0 #2563eb',
+                                background: '#fef2f2',
+                                boxShadow: 'inset 4px 0 0 #dc2626',
                               }
-                            : undefined
+                            : isJustRescanned
+                              ? {
+                                  background: '#dbeafe',
+                                  boxShadow: 'inset 4px 0 0 #2563eb',
+                                }
+                              : undefined
                         }
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                           <span
                             style={{
-                              fontWeight: isJustRescanned ? 900 : 700,
+                              fontWeight: c.isReturn || isJustRescanned ? 900 : 700,
                               fontSize: isJustRescanned ? 13.5 : 13,
-                              color: isJustRescanned ? '#1d4ed8' : '#0f172a',
+                              color: c.isReturn ? '#b91c1c' : isJustRescanned ? '#1d4ed8' : '#0f172a',
                             }}
                           >
                             {c.designName}
                           </span>
-                          {isJustRescanned && (
-                            <span
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                            {isJustRescanned && !c.isReturn && (
+                              <span
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: 800,
+                                  padding: '1px 6px',
+                                  borderRadius: 999,
+                                  background: '#2563eb',
+                                  color: '#ffffff',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                + ADDED
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              title={
+                                c.isReturn
+                                  ? 'Wapas Normal Sale Item banayein'
+                                  : 'Customer Return (-) mark karein (bill se minus + stock mein wapas add)'
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setClientRequestId(makeClientRequestId());
+                                setCart((prev) =>
+                                  prev.map((item) =>
+                                    item.variantId === c.variantId
+                                      ? { ...item, isReturn: !item.isReturn, discountPkr: '' }
+                                      : item,
+                                  ),
+                                );
+                              }}
                               style={{
-                                fontSize: 10,
+                                fontSize: 10.5,
                                 fontWeight: 800,
-                                padding: '1px 6px',
-                                borderRadius: 999,
-                                background: '#2563eb',
-                                color: '#ffffff',
+                                padding: '2px 6px',
+                                borderRadius: 4,
+                                border: c.isReturn ? '1px solid #dc2626' : '1px solid #cbd5e1',
+                                background: c.isReturn ? '#dc2626' : '#f8fafc',
+                                color: c.isReturn ? '#ffffff' : '#64748b',
+                                cursor: 'pointer',
                                 whiteSpace: 'nowrap',
+                                fontFamily: 'inherit',
                               }}
                             >
-                              + ADDED
-                            </span>
-                          )}
+                              {c.isReturn ? 'RETURN (-)' : '↩ Ret'}
+                            </button>
+                          </div>
                         </div>
                       </td>
-                      <td style={{ textAlign: 'center', background: isMultiQty ? '#fef9c3' : undefined }}>
+                      <td style={{ padding: '4px 6px', background: isMultiQty ? '#fef9c3' : undefined }}>
                         {c.allowDecimalQty ? (
-                          <button
-                            type="button"
-                            className="btn"
+                          <div
                             style={{
-                              padding: '4px 8px',
-                              fontSize: 12,
-                              ...(isMultiQty
-                                ? {
-                                    background: '#fde047',
-                                    border: '2px solid #ea580c',
-                                    color: '#7c2d12',
-                                    fontWeight: 900,
-                                  }
-                                : {}),
-                            }}
-                            onClick={() => {
-                              setWeightTarget({
-                                variantId: c.variantId,
-                                sku: c.sku,
-                                designName: c.designName,
-                                designCode: c.designCode,
-                                sizeName: c.sizeName,
-                                colorName: c.colorName,
-                                unitType: c.unitType,
-                                unitLabel: c.unitLabel,
-                                allowDecimalQty: true,
-                                qtyScale: 1000,
-                                unitPricePaisa: effectivePrice,
-                                unitPriceDisplay: formatPaisaToDisplay(effectivePrice),
-                                unitCostPaisa: c.unitCostPaisa,
-                                unitCostDisplay: c.unitCostDisplay,
-                                availableQty: c.availableQty,
-                                nearestExpiryAt: c.nearestExpiryAt ?? null,
-                                replaceExisting: true,
-                              });
-                              setWeightInput(formatQtyNumber(c.quantity, 1000));
-                              setAmountInputPkr('');
-                              setWeightError(null);
+                              display: 'grid',
+                              gridTemplateColumns: '24px 50px 24px 1fr',
+                              alignItems: 'center',
+                              gap: 4,
                             }}
                           >
-                            <Scale size={12} />
-                            {formatQtyDisplay(c.quantity, 1000, c.unitType)}
-                          </button>
-                        ) : (
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '3px 0', width: 24, justifyContent: 'center' }}
+                              onClick={() => {
+                                setClientRequestId(makeClientRequestId());
+                                setQtyDrafts((prev) => {
+                                  if (!(c.variantId in prev)) return prev;
+                                  const next = { ...prev };
+                                  delete next[c.variantId];
+                                  return next;
+                                });
+                                setCart((prev) =>
+                                  prev
+                                    .map((item) =>
+                                      item.variantId === c.variantId
+                                        ? { ...item, quantity: item.quantity - 500 }
+                                        : item,
+                                    )
+                                    .filter((item) => item.quantity > 0),
+                                );
+                              }}
+                            >
+                              <Minus size={11} />
+                            </button>
+                            <input
+                              ref={(el) => {
+                                qtyInputRefs.current[c.variantId] = el;
+                                cellInputRefs.current[`${idx}:1`] = el;
+                              }}
+                              type="text"
+                              inputMode="decimal"
+                              aria-label={`Weight/Quantity for ${c.designName}`}
+                              value={qtyDrafts[c.variantId] ?? formatQtyNumber(c.quantity, 1000)}
+                              onFocus={(e) => {
+                                setSelectedVariantId(c.variantId);
+                                e.currentTarget.select();
+                              }}
+                              onChange={(e) => {
+                                const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+                                const parts = cleaned.split('.');
+                                const normalizedDraft =
+                                  parts.length > 2
+                                    ? `${parts[0]}.${parts.slice(1).join('').slice(0, 3)}`
+                                    : parts.length === 2
+                                      ? `${parts[0]}.${parts[1].slice(0, 3)}`
+                                      : cleaned;
+                                setQtyDrafts((prev) => ({
+                                  ...prev,
+                                  [c.variantId]: normalizedDraft,
+                                }));
+                                if (!normalizedDraft || normalizedDraft === '.') return;
+                                const parseable = normalizedDraft.startsWith('.')
+                                  ? `0${normalizedDraft}`
+                                  : normalizedDraft.endsWith('.')
+                                    ? normalizedDraft.slice(0, -1)
+                                    : normalizedDraft;
+                                const parsedBase = tryParseQtyInputToBase(parseable, 1000);
+                                if (!parsedBase || parsedBase <= 0) return;
+                                setError(null);
+                                setClientRequestId(makeClientRequestId());
+                                setCart((prev) =>
+                                  prev.map((item) =>
+                                    item.variantId === c.variantId
+                                      ? { ...item, quantity: parsedBase }
+                                      : item,
+                                  ),
+                                );
+                              }}
+                              onBlur={() => {
+                                setQtyDrafts((prev) => {
+                                  if (!(c.variantId in prev)) return prev;
+                                  const next = { ...prev };
+                                  delete next[c.variantId];
+                                  return next;
+                                });
+                              }}
+                              onKeyDown={(e) => {
+                                handleCellArrowNav(e, idx, 1);
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  setQtyDrafts((prev) => {
+                                    if (!(c.variantId in prev)) return prev;
+                                    const next = { ...prev };
+                                    delete next[c.variantId];
+                                    return next;
+                                  });
+                                  barcodeInputRef.current?.focus();
+                                }
+                              }}
+                              className="tabular-nums"
+                              style={{
+                                width: '100%',
+                                textAlign: 'center',
+                                fontWeight: isMultiQty ? 900 : 700,
+                                fontSize: isMultiQty ? 14 : 13,
+                                padding: '3px 2px',
+                                border: isMultiQty
+                                  ? '2px solid #ea580c'
+                                  : '1px solid var(--border-strong)',
+                                borderRadius: 4,
+                                background: isMultiQty ? '#fde047' : '#ffffff',
+                                color: isMultiQty ? '#7c2d12' : '#0f172a',
+                                fontFamily: 'inherit',
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '3px 0', width: 24, justifyContent: 'center' }}
+                              onClick={() => {
+                                setClientRequestId(makeClientRequestId());
+                                setQtyDrafts((prev) => {
+                                  if (!(c.variantId in prev)) return prev;
+                                  const next = { ...prev };
+                                  delete next[c.variantId];
+                                  return next;
+                                });
+                                setCart((prev) =>
+                                  prev.map((item) =>
+                                    item.variantId === c.variantId
+                                      ? { ...item, quantity: item.quantity + 500 }
+                                      : item,
+                                  ),
+                                );
+                              }}
+                            >
+                              <Plus size={11} />
+                            </button>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 4,
+                                paddingLeft: 4,
+                                minWidth: 0,
+                              }}
+                            >
+                              <span style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>
+                                {c.unitLabel}
+                              </span>
                               <button
                                 type="button"
                                 className="btn"
-                                style={{ padding: '3px 5px' }}
+                                title="Rs. se wazan nikalna (F3)"
+                                style={{ padding: '3px 5px', flexShrink: 0 }}
+                                onClick={() => {
+                                  setWeightTarget({
+                                    variantId: c.variantId,
+                                    sku: c.sku,
+                                    designName: c.designName,
+                                    designCode: c.designCode,
+                                    sizeName: c.sizeName,
+                                    colorName: c.colorName,
+                                    unitType: c.unitType,
+                                    unitLabel: c.unitLabel,
+                                    allowDecimalQty: true,
+                                    qtyScale: 1000,
+                                    unitPricePaisa: effectivePrice,
+                                    unitPriceDisplay: formatPaisaToDisplay(effectivePrice),
+                                    unitCostPaisa: c.unitCostPaisa,
+                                    unitCostDisplay: c.unitCostDisplay,
+                                    availableQty: c.availableQty,
+                                    nearestExpiryAt: c.nearestExpiryAt ?? null,
+                                    replaceExisting: true,
+                                  });
+                                  setWeightInput(formatQtyNumber(c.quantity, 1000));
+                                  setAmountInputPkr('');
+                                  setWeightError(null);
+                                }}
+                              >
+                                <Scale size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: '24px 50px 24px 1fr',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                          >
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: '3px 0', width: 24, justifyContent: 'center' }}
                                 onClick={() => {
                                   setClientRequestId(makeClientRequestId());
                                   setQtyDrafts((prev) => {
@@ -1825,11 +2165,11 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                                 }}
                                 className="tabular-nums"
                                 style={{
-                                  width: 40,
+                                  width: '100%',
                                   textAlign: 'center',
                                   fontWeight: isMultiQty ? 900 : 700,
                                   fontSize: isMultiQty ? 14 : 13,
-                                  padding: '3px 3px',
+                                  padding: '3px 2px',
                                   border: isMultiQty ? '2px solid #ea580c' : '1px solid var(--border-strong)',
                                   borderRadius: 4,
                                   background: isMultiQty ? '#fde047' : '#ffffff',
@@ -1840,7 +2180,7 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                               <button
                                 type="button"
                                 className="btn"
-                                style={{ padding: '3px 5px' }}
+                                style={{ padding: '3px 0', width: 24, justifyContent: 'center' }}
                                 onClick={() => {
                                   setClientRequestId(makeClientRequestId());
                                   setQtyDrafts((prev) => {
@@ -1869,12 +2209,12 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                               >
                                 <Plus size={11} />
                               </button>
-                              {hasPack && (
+                              {hasPack ? (
                                 <select
                                   aria-label={`Unit for ${c.designName}`}
-                                  value={isHalfDozenMode ? 'HALF_DOZEN' : isPackMode ? 'PACK' : 'UNIT'}
+                                  value={isHalfPackMode ? 'HALF_PACK' : isPackMode ? 'PACK' : 'UNIT'}
                                   onChange={(e) => {
-                                    const nextMode = e.target.value as 'UNIT' | 'PACK' | 'HALF_DOZEN';
+                                    const nextMode = e.target.value as 'UNIT' | 'PACK' | 'HALF_PACK';
                                     setQtyDrafts((prev) => {
                                       if (!(c.variantId in prev)) return prev;
                                       const next = { ...prev };
@@ -1893,8 +2233,11 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                                       delete next[c.variantId];
                                       return next;
                                     });
-                                    if (nextMode === 'PACK' || nextMode === 'HALF_DOZEN') {
-                                      const neededQty = nextMode === 'HALF_DOZEN' ? 6 : packSize;
+                                    if (nextMode === 'PACK' || nextMode === 'HALF_PACK') {
+                                      const neededQty =
+                                        nextMode === 'HALF_PACK' && halfPackSize
+                                          ? halfPackSize
+                                          : packSize;
                                       const packUnitPaisa = calcPackUnitPaisa();
                                       setError(null);
                                       setClientRequestId(makeClientRequestId());
@@ -1930,6 +2273,7 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                                     }
                                   }}
                                   style={{
+                                    width: '100%',
                                     padding: '3px 4px',
                                     fontSize: 11.5,
                                     fontWeight: 700,
@@ -1942,11 +2286,19 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                                   }}
                                 >
                                   <option value="UNIT">{c.unitLabel}</option>
-                                  {isDozenPack && <option value="HALF_DOZEN">½ Dozen (6)</option>}
+                                  {halfPackSize !== null && (
+                                    <option value="HALF_PACK">
+                                      ½ {c.packUnitLabel || 'Box'} ({halfPackSize})
+                                    </option>
+                                  )}
                                   <option value="PACK">
                                     {c.packUnitLabel || 'Box'} ({packSize})
                                   </option>
                                 </select>
+                              ) : (
+                                <span style={{ fontSize: 12, fontWeight: 700, color: '#334155', paddingLeft: 4 }}>
+                                  {c.unitLabel}
+                                </span>
                               )}
                             </div>
                         )}
@@ -2025,13 +2377,20 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                           </strong>
                         )}
                       </td>
-                      <td style={{ background: '#f8fafc' }}>
+                      <td style={{ background: '#991b1b', textAlign: c.isReturn ? 'right' : undefined }}>
+                        {c.isReturn ? (
+                          <strong className="tabular-nums" style={{ color: '#ffffff', fontSize: 13.5 }}>
+                            -{formatPaisaPlain(lineGross)}
+                          </strong>
+                        ) : (
                         <CurrencyInput
                           inputRef={(el) => {
                             cellInputRefs.current[`${idx}:3`] = el;
                           }}
                           label=""
                           compact
+                          containerStyle={{ background: '#991b1b', borderColor: '#7f1d1d' }}
+                          inputStyle={{ color: '#ffffff', fontWeight: 800, fontSize: 13.5 }}
                           value={extPriceDrafts[c.variantId] ?? paisaToEditablePkr(lineNet)}
                           required
                           onChange={(val) => {
@@ -2104,6 +2463,7 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
                             }
                           }}
                         />
+                        )}
                       </td>
                       <td
                         className="tabular-nums"
@@ -2198,6 +2558,20 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
         <div className="pos-reg-midbar">
           <div style={{ display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap', fontSize: 13.5, fontWeight: 700, color: '#1e293b' }}>
             <span>Subtotal: <strong className="tabular-nums">{formatPaisaToDisplay(totals.subtotal)}</strong></span>
+            {totals.returnCreditTotal > 0n && (
+              <span
+                style={{
+                  padding: '2px 10px',
+                  borderRadius: 4,
+                  background: '#fef2f2',
+                  border: '1px solid #fca5a5',
+                  color: '#b91c1c',
+                  fontWeight: 800,
+                }}
+              >
+                Return (-): <span className="tabular-nums">-{formatPaisaToDisplay(totals.returnCreditTotal)}</span>
+              </span>
+            )}
             <span
               style={{
                 padding: '2px 10px',
@@ -2241,11 +2615,22 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
               type="button"
               className="pos-reg-tile pos-reg-tile-primary"
               disabled={checkingOut || cart.length === 0}
-              onClick={() => void handleCheckout(true)}
-              title="Confirm & Print Receipt (F8)"
+              style={
+                f8Holding
+                  ? {
+                      background: '#fde047',
+                      color: '#7c2d12',
+                      borderColor: '#ea580c',
+                    }
+                  : undefined
+              }
+              onMouseDown={() => startF8Hold()}
+              onMouseUp={() => releaseF8Hold(true)}
+              onMouseLeave={() => releaseF8Hold(false)}
+              title="Tap F8: Print | Hold F8 (0.6s): Direct Exact-Cash Print (Zero Change)"
             >
               <Printer size={22} />
-              <span>{checkingOut ? 'Saving...' : 'Print (F8)'}</span>
+              <span>{checkingOut ? 'Saving...' : f8Holding ? 'Hold Print...' : 'Print (F8)'}</span>
             </button>
 
             <button
@@ -2710,6 +3095,60 @@ export function PosCheckoutTab({ onOpenReturn }: PosCheckoutTabProps = {}) {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Small Popup: Item / Barcode Not Found on POS Counter */}
+      <Modal
+        open={Boolean(notFoundQuery)}
+        title="Item Mojood Nahi Hai"
+        onClose={dismissNotFoundAndFocusSearch}
+        maxWidth={400}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 8,
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#991b1b',
+              fontSize: 13.5,
+              lineHeight: 1.5,
+            }}
+          >
+            <div>
+              <strong className="mono" style={{ fontSize: 14 }}>
+                &ldquo;{notFoundQuery}&rdquo;
+              </strong>{' '}
+              system mein mojood nahi hai.
+            </div>
+            <div style={{ marginTop: 6, color: '#7f1d1d', fontWeight: 700, fontSize: 13 }}>
+              Agar naya item add karna ho to <strong>F2</strong> dabayein.
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={openQuickAddFromNotFound}
+              style={{ fontWeight: 700 }}
+            >
+              <PackagePlus size={14} />
+              Add Item (F2)
+            </button>
+            <button
+              ref={notFoundOkRef}
+              type="button"
+              className="btn btn-primary"
+              autoFocus
+              onClick={dismissNotFoundAndFocusSearch}
+              style={{ minWidth: 92, fontWeight: 800 }}
+            >
+              OK (Enter)
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

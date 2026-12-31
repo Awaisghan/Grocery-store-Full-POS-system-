@@ -264,6 +264,16 @@ const createSaleSchema = z.object({
   amountReceivedPkr: z.string().trim().min(1, 'Cash received amount is required').max(40),
   notes: z.string().trim().max(300).nullable().optional(),
   allowNegativeStock: z.boolean().optional().default(false),
+  returnItems: z
+    .array(
+      z.object({
+        variantId: z.string().trim().min(1, 'Variant is required'),
+        quantity: z.number().int().positive('Quantity must be positive').max(MAX_QTY_BASE),
+        unitPriceOverridePkr: z.string().trim().max(40).optional(),
+      }),
+    )
+    .optional()
+    .default([]),
   items: z.array(saleItemInputSchema).min(1, 'Cart cannot be empty'),
 });
 
@@ -420,7 +430,54 @@ async function createSale(prisma, input, actor) {
           throw new AppError('INVALID_DISCOUNT', 'Invoice-level discount cannot exceed subtotal.');
         }
 
-        const grandTotalPaisa = subtotalPaisa - invoiceDiscountPaisa;
+        // In-bill no-receipt customer returns (restocked atomically, credited against current bill)
+        const preparedReturnLines = [];
+        let totalReturnCreditPaisa = 0n;
+        if (parsed.returnItems && parsed.returnItems.length > 0) {
+          const retVariantIds = [...new Set(parsed.returnItems.map((r) => r.variantId))];
+          const retVariants = await tx.productVariant.findMany({
+            where: { id: { in: retVariantIds } },
+            include: {
+              design: { select: { id: true, name: true, designCode: true, fabric: true, isActive: true } },
+            },
+          });
+          const retVarMap = new Map(retVariants.map((v) => [v.id, v]));
+          for (const ret of parsed.returnItems) {
+            const v = retVarMap.get(ret.variantId);
+            if (!v || !v.isActive || !v.design.isActive) {
+              throw new AppError('NOT_FOUND', 'One or more returned items were not found or are archived.');
+            }
+            const retQtyScale = getQtyScale(v);
+            const retUnitPricePaisa =
+              ret.unitPriceOverridePkr && ret.unitPriceOverridePkr.trim() !== ''
+                ? parsePkrToPaisa(ret.unitPriceOverridePkr, { allowNegative: false })
+                : v.sellingPricePaisa;
+            const retCredit = computeScaledAmountPaisa(ret.quantity, retUnitPricePaisa, retQtyScale);
+            totalReturnCreditPaisa += retCredit;
+            const defCostMatch = /^DEFAULT_COST:(\d+)$/i.exec(String(v.design.fabric || '').trim());
+            const defCostPaisa = defCostMatch?.[1] ? BigInt(defCostMatch[1]) : null;
+            preparedReturnLines.push({
+              variantId: v.id,
+              name: v.design.name,
+              qtyScale: retQtyScale,
+              unitType: v.unitType || 'PCS',
+              quantity: ret.quantity,
+              unitPricePaisa: retUnitPricePaisa,
+              creditPaisa: retCredit,
+              costPaisa: defCostPaisa,
+            });
+          }
+        }
+
+        const effectiveInvoiceDiscountPaisa = invoiceDiscountPaisa + totalReturnCreditPaisa;
+        if (effectiveInvoiceDiscountPaisa > subtotalPaisa) {
+          throw new AppError(
+            'INVALID_DISCOUNT',
+            'Returned item value exceeds the new items total. Add more items or use the Returns tab for a pure cash refund.',
+          );
+        }
+
+        const grandTotalPaisa = subtotalPaisa - effectiveInvoiceDiscountPaisa;
         let customer = null;
         let customerSnap = null;
         let posPaidDuePaisa = grandTotalPaisa;
@@ -504,7 +561,7 @@ async function createSale(prisma, input, actor) {
 
         const discountAllocMap = allocateInvoiceDiscountDeterministically(
           preparedLines,
-          invoiceDiscountPaisa,
+          effectiveInvoiceDiscountPaisa,
         );
 
         // Generate Sale ID and POS invoice number BEFORE creating StockMovements referencing Sale ID
@@ -588,6 +645,31 @@ async function createSale(prisma, input, actor) {
           });
         }
 
+        // Restock any in-bill returned items atomically in the same transaction
+        let finalNotes = notes;
+        if (preparedReturnLines.length > 0) {
+          const returnSummaryParts = [];
+          for (const ret of preparedReturnLines) {
+            await createBatchWithMovement(tx, {
+              variantId: ret.variantId,
+              sourceType: 'RETURN_RESTOCK',
+              movementType: 'STOCK_ADJUSTMENT_IN',
+              quantity: ret.quantity,
+              costStatus: ret.costPaisa !== null ? 'KNOWN' : 'UNKNOWN',
+              costPerUnitPaisa: ret.costPaisa,
+              reason: `In-bill customer return (${invoiceNo})`,
+              sourceRef: 'POS_IN_BILL_RETURN',
+              referenceType: 'SALE',
+              referenceId: saleId,
+              actor: validActor,
+            });
+            const qtyTxt = formatQtyDisplay(ret.quantity, ret.qtyScale, ret.unitType);
+            returnSummaryParts.push(`${ret.name} (-${qtyTxt} = -${formatPaisaToPkr(ret.creditPaisa)})`);
+          }
+          const marker = `[RETURNED: ${returnSummaryParts.join(' | ')}]`;
+          finalNotes = finalNotes ? `${finalNotes}\n${marker}` : marker;
+        }
+
         await tx.sale.create({
           data: {
             id: saleId,
@@ -598,12 +680,12 @@ async function createSale(prisma, input, actor) {
             status: 'COMPLETED',
             subtotalPaisa,
             itemDiscountTotalPaisa,
-            invoiceDiscountPaisa,
+            invoiceDiscountPaisa: effectiveInvoiceDiscountPaisa,
             grandTotalPaisa,
             creditAmountPaisa,
             knownCogsPaisa: saleKnownCogsPaisa,
             unknownCostUnits: saleUnknownCostUnits,
-            notes,
+            notes: finalNotes,
             actorId: validActor.actorId,
             actorName: validActor.actorName,
           },

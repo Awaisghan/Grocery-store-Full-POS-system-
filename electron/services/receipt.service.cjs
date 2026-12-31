@@ -113,13 +113,31 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
     })
     .join('\n');
 
+  const returnedMarkerMatch = /\[RETURNED:\s*([^\]]+)\]/i.exec(String(sale.notes || ''));
+  const returnedParts = returnedMarkerMatch?.[1]
+    ? returnedMarkerMatch[1]
+        .split('|')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  const returnedHtml =
+    returnedParts.length > 0
+      ? `<tr><td colspan="4" class="subline" style="padding-top:4px;font-weight:700;border-top:1px dashed #000;">RETURNED ITEMS (-):</td></tr>` +
+        returnedParts
+          .map(
+            (part) =>
+              `<tr><td colspan="4" class="subline" style="font-weight:600;">• ${escapeHtml(part)}</td></tr>`,
+          )
+          .join('\n')
+      : '';
+
   const itemDiscRow =
     BigInt(sale.itemDiscountTotalPaisa) > 0n
       ? `<div class="row"><span>Item Discount:</span><span>-${escapeHtml(sale.itemDiscountTotalDisplay)}</span></div>`
       : '';
   const invDiscRow =
     BigInt(sale.invoiceDiscountPaisa) > 0n
-      ? `<div class="row"><span>Invoice Discount:</span><span>-${escapeHtml(sale.invoiceDiscountDisplay)}</span></div>`
+      ? `<div class="row"><span>${returnedParts.length > 0 ? 'Return / Discount:' : 'Invoice Discount:'}</span><span>-${escapeHtml(sale.invoiceDiscountDisplay)}</span></div>`
       : '';
 
   return `<!DOCTYPE html>
@@ -342,6 +360,7 @@ function buildReceiptHtml({ sale, settings, paperWidthMm, isReprint }) {
     </thead>
     <tbody>
       ${itemsHtml}
+      ${returnedHtml}
     </tbody>
   </table>
 

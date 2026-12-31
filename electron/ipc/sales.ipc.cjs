@@ -40,6 +40,17 @@ const createSaleSchema = z
     amountReceivedPkr: z.string().trim().min(1).max(40),
     notes: z.string().trim().max(300).nullable().optional(),
     allowNegativeStock: z.boolean().optional(),
+    returnItems: z
+      .array(
+        z
+          .object({
+            variantId: z.string().trim().min(1),
+            quantity: z.number().int().positive().max(MAX_QTY_BASE),
+            unitPriceOverridePkr: z.string().trim().max(40).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
     items: z
       .array(
         z

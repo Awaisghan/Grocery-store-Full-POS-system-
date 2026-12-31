@@ -3154,6 +3154,11 @@ export interface PoshakBridge {
       amountReceivedPkr: string;
       notes?: string | null;
       allowNegativeStock?: boolean;
+      returnItems?: Array<{
+        variantId: string;
+        quantity: number;
+        unitPriceOverridePkr?: string;
+      }>;
       items: Array<{
         variantId: string;
         quantity: number;

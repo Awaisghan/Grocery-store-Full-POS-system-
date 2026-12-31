@@ -1,4 +1,4 @@
-import { useState, type FocusEvent, type KeyboardEvent, type Ref } from 'react';
+import { useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type Ref } from 'react';
 import {
   cleanPastedPkrInput,
   isAllowedIntermediatePkrInput,
@@ -17,6 +17,8 @@ interface CurrencyInputProps {
   inputRef?: Ref<HTMLInputElement>;
   onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
   onBlur?: (e: FocusEvent<HTMLInputElement>) => void;
+  inputStyle?: CSSProperties;
+  containerStyle?: CSSProperties;
 }
 
 export function CurrencyInput({
@@ -31,6 +33,8 @@ export function CurrencyInput({
   inputRef,
   onKeyDown,
   onBlur,
+  inputStyle,
+  containerStyle,
 }: CurrencyInputProps) {
   const [touched, setTouched] = useState(false);
 
@@ -62,6 +66,7 @@ export function CurrencyInput({
           border: `1px solid ${displayError ? 'var(--danger)' : 'var(--border-strong)'}`,
           background: disabled ? 'var(--bg-subtle)' : 'var(--bg-surface)',
           overflow: 'hidden',
+          ...containerStyle,
         }}
       >
         {!compact && (
@@ -106,6 +111,7 @@ export function CurrencyInput({
             fontFamily: 'inherit',
             fontSize: compact ? 12.5 : 14,
             textAlign: compact ? 'right' : 'left',
+            ...inputStyle,
           }}
         />
       </div>
